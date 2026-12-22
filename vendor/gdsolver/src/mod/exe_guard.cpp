@@ -27,7 +27,7 @@ const Verdict& verdict() {
     static const Verdict v = [] {
         Verdict r;
 #if GDSOLVER_EXE_GUARD && defined(GEODE_IS_WINDOWS)
-        // A Geode that supports this GD version checks the mod's version itself; the guard is for the forward compatibility mode.
+        // Geode checks supported builds directly. This guard is only needed in forward-compatibility mode.
         r.guarded = geode::Loader::get()->isForwardCompatMode();
         if (r.guarded) {
             r.exe = stampOf(nullptr);

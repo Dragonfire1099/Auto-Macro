@@ -1,15 +1,15 @@
 #pragma once
 
-// Phase 1: measured trace of the physics tick structure + state dump + autorun + input injection
+// Common includes and Geode hooks for the Auto Macro mod.
 //
-// Output (the session data dir, resolved at startup by resolveDataDir):
-//   trace.csv  — hook-call event stream (frame, attempt, step, event, a, b, c)
-//   dump.csv   — player state after every PlayerObject::update
-//   result.txt — session result
-// Control (autorun.cfg, in that same dir):
+// Session files live in the directory resolved by resolveDataDir():
+//   trace.csv  - hook events and per-tick diagnostics
+//   dump.csv   - player state after each PlayerObject::update
+//   result.txt - session status and solver output
+//
+// Sessions can be controlled with autorun.cfg:
 //   enabled=1 / level=1 / attempts=2 / delay=2.0 / quitwhendone=1
-//   input=<step>,<1|0>   (1=press, 0=release; multiple lines allowed; the same sequence is
-//                         injected in every attempt)
+//   input=<step>,<1|0>  (1=press, 0=release; multiple lines are supported)
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/EnhancedGameObject.hpp>

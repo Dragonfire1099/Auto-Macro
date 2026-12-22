@@ -1,5 +1,5 @@
 #pragma once
-// Session configuration (autorun.cfg keys), data root, shared session state.
+// Session configuration, the mod data directory, and shared runtime state.
 #include "mod/prelude.hpp"
 #include "mod/plan_edges.hpp"   // InputCmd, pushInputMask, writeInputLines
 #include "mod/rng_early.hpp"   // kRngEarlySeed, rngEarlyParse (cfg rngearly; no game dependency)

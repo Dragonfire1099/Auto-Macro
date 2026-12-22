@@ -1,5 +1,5 @@
-// MenuLayer hook: auto-enter and the suite's resident ticker. (The mode choice for a level the
-// player picks is the play menu, hooks_playmenu.cpp.)
+// MenuLayer hook for automatic level entry and suite progress.
+// The player-facing mode chooser is handled in hooks_playmenu.cpp.
 #include "mod/playlayer_helpers.hpp"
 #include "mod/gd_compat.hpp"
 
@@ -10,12 +10,8 @@ class $modify(P1MenuLayer, MenuLayer) {
     GDSOLVER_HOOK_GUARD()
     bool init() {
         if (!MenuLayer::init()) return false;
-        // Announce once that the mod is here and what it suppresses. This is the minimal
-        // implementation of "the mod's enabled state must be detectable from outside".
-        // Say what the gate actually does: it is botDriving(), an automated session being
-        // open -- NOT the mod being installed. The line used to claim the block was on
-        // whenever the mod was loaded and told the reader to disable it to record progress,
-        // which is not true and is the opposite of the promise the safety gate makes.
+        // Log once when the mod loads. This describes the active automation gate, not
+        // the fact that the mod is installed.
         static bool s_notified = false;
         if (!s_notified) {
             s_notified = true;
