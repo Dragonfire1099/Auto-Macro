@@ -20,20 +20,20 @@
   "settings": {
     "play-menu": {
       "type": "bool",
-      "name": "Choose the mode on Play",
-      "description": "Clicking a level's play button opens a menu: Normal, Replay or Solve. Off, a click just plays the level, as without the mod, and holding the play button opens the menu instead.",
+      "name": "Choose mode on Play",
+      "description": "When enabled, clicking Play opens the mode picker. When disabled, clicking Play starts the level; hold Play to open the picker.",
       "default": true
     },
     "solve-section-search": {
       "type": "bool",
       "name": "Section search",
-      "description": "On (default): a wall only the game can search past is handed to the section search, which asks the game. Off: Solve never hands a wall to the section search, so a wall only the game can search past will not be solved.",
+      "description": "When enabled, the solver can hand certain blocked sections to the game's section search. Disable this to keep the solver from using that fallback.",
       "default": true
     },
     "solve-glitch": {
       "type": "string",
       "name": "Avoid glitches",
-      "description": "Off (default): search as usual. Glitches only: drops the routes that need frame-level precision, the gaps no hand can thread; the level may not be solved. Glitches + wave: also keeps the wave's button changes no faster than a hand can, keeps the wave off the terrain, and prefers fewer button changes and a line nearer the middle of its corridor. Experimental: where no route keeps that, it is dropped for that stretch (and the screen says so).",
+      "description": "Off: no extra route filtering. Glitches only: reject routes that require frame-level precision. Glitches + wave: also limit rapid wave input changes, avoid terrain, and prefer routes near the middle of the wave corridor. If these constraints leave no route, that section is skipped.",
       "default": "Off",
       "one-of": [
         "Off",
@@ -43,8 +43,8 @@
     },
     "solve-search": {
       "type": "string",
-      "name": "Search",
-      "description": "DP (default): the reachability DP, which the solver is built around. Beam: experimental, keeps the best states each tick; more likely not to be solved; follows coin routes. Monte Carlo: experimental, random playouts; more likely not to be solved. With Coins, or on a level with rotation, control windows or item gates, it cannot follow the call and the DP answers it (the log says so).",
+      "name": "Search method",
+      "description": "DP: the default reachability search. Beam and Monte Carlo are experimental and may fail to find a route. Beam supports coin routes. Monte Carlo falls back to DP when the level uses coins, rotation, control windows, or item gates.",
       "default": "DP",
       "one-of": [
         "DP",
@@ -54,8 +54,8 @@
     },
     "solve-veto-boxes": {
       "type": "bool",
-      "name": "Veto boxes (debugging, Windows)",
-      "description": "On: during a Solve the replay panel lets you put down boxes the search keeps out of (hold the veto key and drag in the panel; hold it and click inside a box to take it away). The boxes are kept in a file next to the solver's data and a run that used one is marked as not a cold result. Off (default): no boxes, the panel is only watched; zooming and moving the picture (wheel, drag) works either way.",
+      "name": "Veto boxes (debug, Windows)",
+      "description": "During a solve, hold the veto key and drag in the replay panel to mark an area the search must avoid. Hold the key and click inside a box to remove it. Boxes are saved beside the solver data. Results that use veto boxes are marked as non-cold. When disabled, the panel remains view-only; zoom and pan still work.",
       "default": false,
       "platforms": [
         "win"
@@ -64,13 +64,13 @@
     "replay-fixed-step": {
       "type": "bool",
       "name": "Fixed replay step",
-      "description": "On: a Replay is advanced in fixed steps of 1/60 s, so it no longer depends on the length of the frames; on a monitor faster than 60 Hz the motion looks like 60 fps. Off (default): the replay runs on the game's own frame time, as it does without the mod.",
+      "description": "When enabled, replay advances in fixed 1/60-second steps. This gives consistent timing but displays at 60 fps on faster monitors. When disabled, replay uses the game's frame timing.",
       "default": false
     },
     "key-overlay": {
       "type": "keybind",
-      "name": "Hide the overlay",
-      "description": "Refused while solving, and it never hides the bot badge.",
+      "name": "Show / hide overlay",
+      "description": "The overlay cannot be hidden while a solve is running. The bot badge remains visible.",
       "default": "F1"
     },
     "key-pause": {
@@ -81,19 +81,19 @@
     "key-step1": {
       "type": "keybind",
       "name": "Step one substep",
-      "description": "Held down, it repeats.",
+      "description": "Hold to repeat.",
       "default": "F3"
     },
     "key-step10": {
       "type": "keybind",
       "name": "Step ten substeps",
-      "description": "Held down, it repeats.",
+      "description": "Hold to repeat.",
       "default": "F4"
     },
     "key-render": {
       "type": "keybind",
-      "name": "Rendering on / off",
-      "description": "Only during a solve, where the frames go back to the fast loop. A replay you cannot see is not a replay.",
+      "name": "Toggle rendering",
+      "description": "During a solve, toggle rendering. With rendering disabled, frames use the faster solve loop.",
       "default": "F5"
     },
     "key-hitboxes": {
@@ -113,61 +113,61 @@
     },
     "key-itermap": {
       "type": "keybind",
-      "name": "The iteration map",
+      "name": "Iteration map",
       "default": "F10"
     },
     "key-faster": {
       "type": "keybind",
-      "name": "Spectating speed up",
-      "description": "One notch faster (0.1x ... 16x). Works while you play a takeover too: only the pace of the frames changes, never the physics tick. PageUp: the Up arrow is the jump key of the game.",
+      "name": "Increase replay speed",
+      "description": "Increase viewing speed by one step, up to 16x. This changes playback pace, not the physics step. PageUp is also the game's jump key.",
       "default": "PageUp"
     },
     "key-slower": {
       "type": "keybind",
-      "name": "Spectating speed down",
-      "description": "One notch slower (down to 0.1x).",
+      "name": "Decrease replay speed",
+      "description": "Decrease viewing speed by one step, down to 0.1x.",
       "default": "PageDown"
     },
     "key-seek-back": {
       "type": "keybind",
-      "name": "Seek back",
-      "description": "A frame step instead while the game is stopped. Refused during a solve.",
+      "name": "Seek backward",
+      "description": "When the game is stopped, move back one frame. Seeking is unavailable during a solve.",
       "default": "Left"
     },
     "key-seek-forward": {
       "type": "keybind",
       "name": "Seek forward",
-      "description": "A frame step instead while the game is stopped. Refused during a solve.",
+      "description": "When the game is stopped, move forward one frame. Seeking is unavailable during a solve.",
       "default": "Right"
     },
     "key-takeover-end": {
       "type": "keybind",
-      "name": "End the human takeover",
-      "description": "Debugging: ends a takeover session started with cfg takeover= and closes its records.",
+      "name": "End human takeover",
+      "description": "Debug option: end a takeover session started with cfg takeover= and close its records.",
       "default": "F8"
     },
     "takeover-in-solve": {
       "type": "bool",
-      "name": "Take over a running solve",
-      "description": "Off by default. With it on, the takeover key (F8, setting key-takeover-end) pressed while a solve started from the play menu is running leaves the solve and replays the plan it has verified, on the real level. The key then takes the input over wherever you want it. Nothing is recorded while you play.",
+      "name": "Allow takeover during solve",
+      "description": "When enabled, pressing the takeover key during a solve started from the Play menu exits the solve and replays its verified plan. You can then take control of the player. Input is not recorded during takeover.",
       "default": false
     },
     "key-replaypanel": {
       "type": "keybind",
-      "name": "The replay panel",
-      "description": "Shows GD's own record of the deepest verified attempt in the free corner of the screen, on and off.",
+      "name": "Toggle replay panel",
+      "description": "Show or hide Geometry Dash's record of the deepest verified attempt in an unused corner of the screen.",
       "default": "Tab"
     },
     "key-veto": {
       "type": "keybind",
-      "name": "Veto (replay panel)",
-      "description": "With cfg humanveto on: hold this key and drag in the replay panel to put down a box the search keeps out of; hold it and click inside a box to take it away. Windows only.",
+      "name": "Veto area (replay panel)",
+      "description": "With cfg humanveto enabled, hold this key and drag in the replay panel to add an area the search must avoid. Hold the key and click inside an area to remove it. Windows only.",
       "default": "V"
     },
     "key-panelfollow": {
       "type": "keybind",
-      "name": "Replay panel: follow the player",
-      "description": "Puts the replay panel back on the player at its normal zoom after it was zoomed or moved with the mouse.",
+      "name": "Center replay panel on player",
+      "description": "Return the replay panel to the player's position at its default zoom after moving or zooming it.",
       "default": "F"
     }
   }
