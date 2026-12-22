@@ -1,12 +1,5 @@
-// self_test: dp/src/dp/selfshadow.hpp, the self-running one-step shadow, against the game's own bytes (mod cfg btraw=t0,t1 and ctraw=t0,t1 of the same run).
-//   self_test <btraw.csv> <objrects.txt> <ctraw.csv> [--from T] [--to T] [--open] [--show N] [--verbose]
-// For each tick of the window the shadow is given the button edges btraw saw (the calls of pushButton / releaseButton on button 1) and nothing else, and what it produces is compared with
-//   - the pass's entry image  (ctraw pre)           : the buttons, the update phase and the logs, from the head of the step
-//   - the pass's exit image   (ctraw post)          : ... and the collision pass
-//   - the next step's head    (btraw pre of tick+1) : ... and the clock, the rotation, the position the next step reads
-// Closed form (default): the shadow carries its own image from tick to tick; the first tick is seeded from the head image btraw has. --open: every tick starts again from the game's head image.
-//   cl /std:c++17 /O2 /EHsc /I dp/src tools/self_test.cpp
-#include "dp/constants.hpp"   // the dp headers read these globals; constants.hpp comes first, as in dpcore
+
+#include "dp/constants.hpp"
 #include "dp/selfshadow.hpp"
 #include "dp/selfshadow_dual.hpp"
 #include "dp/shadow_layer.hpp"
@@ -40,30 +33,30 @@ static std::vector<uint8_t> unhex(const std::string& s) {
     return b;
 }
 static bool ignored(size_t o) {
-    static const bool showAll = std::getenv("ST_ALL") != nullptr;   // ST_ALL=1: compare every word, to see what the ignore list hides
+    static const bool showAll = std::getenv("ST_ALL") != nullptr;
     if (showAll) return false;
-    if (o >= 0x820 && o < 0x828) return true;           // the colours startDashing sets white (the glow / second colour, 0x4f3b20 lines 88-93): sprite state, no physics reads them
-    if (o >= 0xc50) return true;                         // past sizeof(PlayerObject) = 3152 = 0xc50: the capture copies 0xc80 bytes, and what follows the object is the next heap block, which the game writes to as it likes (w_<custom>_4390: +0xc78 held 0x35322c3052e02511 in one capture and 0x3f8000003cfcf98a in another)
-    if (o >= 0x700 && o < 0x728) return true;           // the rest of the unordered_map whose size is at +0x6f8 (checked separately, below): its list head / bucket vector pointers (+0x700..+0x710) and mask / bucket count (+0x718 = 63, +0x720 = 64 once it has grown from 7 / 8) are the container's own bookkeeping (w_<custom>_10030 t=10200)
+    if (o >= 0x820 && o < 0x828) return true;
+    if (o >= 0xc50) return true;
+    if (o >= 0x700 && o < 0x728) return true;
     if (o >= 0x998 && o < 0x9a4) return true;
     if (o >= 0x800 && o < 0x808) return true;
     if (o >= 0x8c && o < 0xa4) return true;
     if (o >= 0x111 && o < 0x11c) return true;
     if (o == 0x14) return true;
-    if (o >= 0x40 && o < 0x48) return true;             // the node's scale: the size-portal tween (updateInternalActions) animates it; the physics reads +0x394 / +0x398
+    if (o >= 0x40 && o < 0x48) return true;
     if (o == 0x7ee || o == 0x7ef) return true;
     if (o >= 0x1f0 && o < 0x230) return true;
     if ((o >= 0x148 && o < 0x150) || (o >= 0x1d8 && o < 0x1dc) || (o >= 0xc6c && o < 0xc70)) return true;
     if (o >= 0x810 && o < 0x818) return true;
-    if ((o >= 0xa08 && o < 0xa10) || (o >= 0xa34 && o < 0xa3c)) return true;   // the last touched object's node position: the dump holds the rect centre, which differs for a hitbox that is offset from its node (gravity toggle id 2926)
-    if (o >= 0xc60 && o < 0xc78) return true;           // four floats rewritten at the head of every frame (rand-looking values); no reader found in the decompiles
-    if (o >= 0xd8 && o < 0xe0) return true;             // a heap pointer
-    if (o >= 0x590 && o < 0x598) return true;           // the dash ring the player dashes from: a heap pointer in the game, uid + 1 in the shadow
-    if (o >= 0x818 && o < 0x820) return true;           // the dash start flash's tint timers (visual)
-    if (o >= 0x9f0 && o < 0x9f4) return true;           // updateDashAnimation's frame counter (the sprite frame, visual)
-    if (o >= 0x734 && o < 0x740) return true;           // a heap container the size-portal effect fills (visual)
-    // the containers btraw keeps apart (used rings, touching array, holding map) and the heap pointers of the 200-entry y history
-    if ((o >= 0x850 && o < 0x890) || (o >= 0xa40 && o < 0xa88) || (o >= 0xbc0 && o < 0xbd0) || (o >= 0xac8 && o < 0xad0) || (o >= 0xa88 && o < 0xa90) || (o >= 0x5e8 && o < 0x620) || (o >= 0x678 && o < 0x688) || (o >= 0x6f8 && o < 0x700) || (o >= 0x890 && o < 0x898)) return true;   // ... and the size of the touched-ramp map (+0x6f8; the game counts the heap pointer in +0x678, the seeded image carries it as a number) ... and the object pointer slots (the game's are heap pointers, the shadow's uid + 1)
+    if ((o >= 0xa08 && o < 0xa10) || (o >= 0xa34 && o < 0xa3c)) return true;
+    if (o >= 0xc60 && o < 0xc78) return true;
+    if (o >= 0xd8 && o < 0xe0) return true;
+    if (o >= 0x590 && o < 0x598) return true;
+    if (o >= 0x818 && o < 0x820) return true;
+    if (o >= 0x9f0 && o < 0x9f4) return true;
+    if (o >= 0x734 && o < 0x740) return true;
+
+    if ((o >= 0x850 && o < 0x890) || (o >= 0xa40 && o < 0xa88) || (o >= 0xbc0 && o < 0xbd0) || (o >= 0xac8 && o < 0xad0) || (o >= 0xa88 && o < 0xa90) || (o >= 0x5e8 && o < 0x620) || (o >= 0x678 && o < 0x688) || (o >= 0x6f8 && o < 0x700) || (o >= 0x890 && o < 0x898)) return true;
     return false;
 }
 
@@ -73,7 +66,7 @@ struct Snap {
     std::vector<R> arr;
     std::set<int> used, touched;
     std::string hold;
-    bool hasSlots = false;                   // cfg btslots=1: the sixth section, "off:uid" for each pointer slot of the image that points at an object (hex offsets)
+    bool hasSlots = false;
     std::map<size_t, int> slots;
 };
 static Snap parseSnap(const std::string& s) {
@@ -96,22 +89,22 @@ static std::vector<size_t> diff(const Mem& a, const std::vector<uint8_t>& b) {
         for (size_t k = w; k < w + 4; ++k) if (!ignored(k) && a.b[k] != b[k]) x = true;
         if (x) d.push_back(w);
     }
-    {   // +0x6f8, the size of the touched-ramp map: only whether it is zero is read (collidedWithObject line 283); the count itself carries the heap pointer of +0x678 in the game
+    {
         uint64_t ma = 0, gb = 0;
         if (a.b.size() >= 0x700 && b.size() >= 0x700) { std::memcpy(&ma, a.b.data() + 0x6f8, 8); std::memcpy(&gb, b.data() + 0x6f8, 8); if ((ma != 0) != (gb != 0)) d.push_back(0x6f8); }
     }
     return d;
 }
 
-static const bool ST_ONLAG = std::getenv("ST_NOONLAG") == nullptr;   // the group toggle (wtrace's on column) reads one row behind the positions; ST_NOONLAG=1 gives the old reading
-static const bool ST_NOSIZE = std::getenv("ST_NOSIZE") != nullptr;   // ST_NOSIZE=1: ignore the w, h columns of wtrace.csv
+static const bool ST_ONLAG = std::getenv("ST_NOONLAG") == nullptr;
+static const bool ST_NOSIZE = std::getenv("ST_NOSIZE") != nullptr;
 int main(int argc, char** argv) {
     if (argc < 4) { std::fprintf(stderr, "usage: self_test btraw.csv objrects.txt ctraw.csv [--from T] [--to T] [--open] [--show N] [--verbose]\n"); return 2; }
     long long from = 0, to = 1LL << 60;
     bool open = false, verbose = false;
-    long long traceFrom = 1, traceTo = 0, wtShift = 1;   // the world rows labelled t + 1 are the positions during step t (measured)
+    long long traceFrom = 1, traceTo = 0, wtShift = 1;
     bool noWt = false;
-    
+
     int show = 10;
     for (int i = 4; i < argc; ++i) {
         const std::string a = argv[i];
@@ -187,7 +180,7 @@ int main(int argc, char** argv) {
                 o.gcx = o.cx; o.gcy = o.cy;
             }
         }
-        {   // forceblocks.txt beside objrects.txt: uid,id,type,cx,cy,rot,scalex,scaley,radius,rectw,recth,force,minforce,maxforce,relative,range,forceid
+        {
             std::string dir = argv[2];
             const size_t slash = dir.find_last_of("/\\");
             dir = slash == std::string::npos ? "" : dir.substr(0, slash + 1);
@@ -220,10 +213,10 @@ int main(int argc, char** argv) {
             if (it != ratio.end()) { o.bw = it->second.first * o.w0 * o.scaleX; o.bh = it->second.second * o.h0 * o.scaleY; }
         }
     }
-    // ctraw: the pass's entry / exit per tick, and the layer
-    struct Pass { std::vector<uint8_t> pre, post; Layer L; bool hasL = false; int n = 4; float c308 = 0.0f; bool f310 = false, f312 = false, f418 = false; };   // c308 / f310 / f312 / f418: layer +0x308 / +0x310 / +0x312 / +0x418 (ST_OWNLAYER's seed)   // n: sub-steps in this pass's frame (ctraw prints dt with six digits: 1 / dt rounds to the count)
+
+    struct Pass { std::vector<uint8_t> pre, post; Layer L; bool hasL = false; int n = 4; float c308 = 0.0f; bool f310 = false, f312 = false, f418 = false; };
     std::map<long long, Pass> passes;
-    std::map<long long, Pass> passes2;   // player 2's (ctraw rows with who = 2)
+    std::map<long long, Pass> passes2;
     Layer L;
     bool haveLayer = false;
     {
@@ -232,7 +225,7 @@ int main(int argc, char** argv) {
         std::getline(f, line);
         while (std::getline(f, line)) {
             const auto v = split(line, ',');
-            if (v.size() >= 8 && std::atoi(v[2].c_str()) == 2) {   // player 2 (cfg ctrawp2=1): its pass's entry / exit, compared under ST_DUAL
+            if (v.size() >= 8 && std::atoi(v[2].c_str()) == 2) {
                 Pass p2;
                 p2.pre = unhex(split(v[6], ';')[0]);
                 p2.post = unhex(split(v[7], ';')[0]);
@@ -246,7 +239,7 @@ int main(int argc, char** argv) {
             { const double dtc = std::atof(v[3].c_str()); if (dtc > 0.0) p.n = std::max(1, (int)std::lround(1.0 / dtc)); }
             p.pre = unhex(parts[0]);
             p.post = unhex(split(v[7], ';')[0]);
-            if (parts.size() >= 8) {   // the layer's words as the game held them at the pass: the flying band moves with the portals the layer handles, so it is an input of the step
+            if (parts.size() >= 8) {
                 auto f32 = [](const std::vector<uint8_t>& b, size_t o) { float x; std::memcpy(&x, b.data() + o, 4); return x; };
                 const auto A = unhex(parts[2]), B = unhex(parts[3]), C = unhex(parts[4]), D = unhex(parts[5]), E = unhex(parts[6]);
                 Layer Lt;
@@ -265,8 +258,7 @@ int main(int argc, char** argv) {
             passes[tick] = p;
         }
     }
-    // btraw: per tick, the head image (the first row's entry) and the button-1 edges
-    // the game's frame boundaries, read from the pre images: +0x98c..: the position the last frame ended with (+0xa98, +0xa9c) changes at the head of a frame
+
     std::set<long long> headTicks;
     {
         const std::vector<uint8_t>* prevPre = nullptr; long long prevT = 0;
@@ -278,7 +270,7 @@ int main(int argc, char** argv) {
     }
     struct TickRows { Snap head; bool haveHead = false; int headFn = 0; uint8_t press = 0, release = 0; int other = 0; };
     std::map<long long, TickRows> ticks;
-    std::map<long long, TickRows> ticks2;   // player 2's head images (btraw who = 2)
+    std::map<long long, TickRows> ticks2;
     {
         std::ifstream f(argv[1]);
         std::string line;
@@ -288,15 +280,15 @@ int main(int argc, char** argv) {
             if (cols.size() < 8) continue;
             const long long label = std::atoll(cols[1].c_str());
             const int fn = std::atoi(cols[3].c_str()), arg = std::atoi(cols[4].c_str());
-            if (std::atoi(cols[2].c_str()) == 2) {   // player 2 (cfg btrawp2=1): its head image, by the same tick rule, for a window that starts inside a dual
+            if (std::atoi(cols[2].c_str()) == 2) {
                 if (fn == 3 || fn == 4 || ((fn == 1 || fn == 2) && arg != 1)) continue;
                 TickRows& t2 = ticks2[fn == 5 ? label : label + 1];
                 if (!t2.haveHead || (fn != 5 && t2.headFn == 5)) { Snap s = parseSnap(cols[6]); if (s.img.size() >= 0xc80 && !(t2.haveHead && t2.headFn != 5)) { t2.head = s; t2.haveHead = true; t2.headFn = fn; } }
                 continue;
             }
             if (std::atoi(cols[2].c_str()) != 1) continue;
-            if (fn == 3 || fn == 4 || ((fn == 1 || fn == 2) && arg != 1)) { ++ticks[label + 1].other; continue; }   // releaseAll / enablePlayerControls, and the platformer buttons: their rows are not at a step head
-            const long long tick = fn == 5 ? label : label + 1;   // the ctraw tick of the pass these calls belong to (measured: the calls of processCommands carry the tick before)
+            if (fn == 3 || fn == 4 || ((fn == 1 || fn == 2) && arg != 1)) { ++ticks[label + 1].other; continue; }
+            const long long tick = fn == 5 ? label : label + 1;
             TickRows& tr = ticks[tick];
             if (!tr.haveHead || (fn != 5 && tr.headFn == 5)) { Snap s = parseSnap(cols[6]); if (s.img.size() >= 0xc80 && !(tr.haveHead && tr.headFn != 5)) { tr.head = s; tr.haveHead = true; tr.headFn = fn; } }
             if (fn == 1 && arg == 1) tr.press = 1;
@@ -308,8 +300,8 @@ int main(int argc, char** argv) {
         std::printf("status: UNOBSERVED (btraw rows %zu, ctraw rows %zu, layer %s): nothing was compared\n", ticks.size(), passes.size(), haveLayer ? "read" : "missing");
         return 3;
     }
-    // wtrace.csv beside objrects.txt (cfg grouptrace=1 wtrace=1): the live node position of every tracked (moved) object, a row on any change; applied as a shift of the object's rect
-    struct WRow { long long t; float x, y, rot; int on; float w, h; bool hasLast; float lx, ly; };   // w, h: the rect size the game held (0 = column absent: an older capture)
+
+    struct WRow { long long t; float x, y, rot; int on; float w, h; bool hasLast; float lx, ly; };
     std::map<int, std::vector<WRow>> wt;
     std::map<int, size_t> wtPtr;
     std::map<int, size_t> objIdx;
@@ -319,22 +311,21 @@ int main(int argc, char** argv) {
         std::string dir = argv[2];
         const size_t slash = dir.find_last_of("/\\");
         dir = slash == std::string::npos ? "" : dir.substr(0, slash + 1);
-        std::ifstream wl(dir + "wtrace_last.csv");   // a capture of a run that ended in a death: wtrace.csv is the attempt GD started after it (a header), wtrace_last.csv the attempt that died
+        std::ifstream wl(dir + "wtrace_last.csv");
         std::ifstream wf(wl ? dir + "wtrace_last.csv" : dir + "wtrace.csv");
         std::string line;
         std::getline(wf, line);
         while (std::getline(wf, line)) {
             const auto v = split(line, ',');
             if (v.size() < 6) continue;
-            wt[std::atoi(v[1].c_str())].push_back({std::atoll(v[0].c_str()), (float)std::atof(v[2].c_str()), (float)std::atof(v[3].c_str()), (float)std::atof(v[4].c_str()), std::atoi(v[5].c_str()), v.size() > 7 ? (float)std::atof(v[6].c_str()) : 0.0f, v.size() > 7 ? (float)std::atof(v[7].c_str()) : 0.0f, v.size() > 10, v.size() > 10 ? (float)std::atof(v[8].c_str()) : 0.0f, v.size() > 10 ? (float)std::atof(v[9].c_str()) : 0.0f});   // lx, ly: the live object's +0x4d0 / +0x4d4 (cfg wtlast)
+            wt[std::atoi(v[1].c_str())].push_back({std::atoll(v[0].c_str()), (float)std::atof(v[2].c_str()), (float)std::atof(v[3].c_str()), (float)std::atof(v[4].c_str()), std::atoi(v[5].c_str()), v.size() > 7 ? (float)std::atof(v[6].c_str()) : 0.0f, v.size() > 7 ? (float)std::atof(v[7].c_str()) : 0.0f, v.size() > 10, v.size() > 10 ? (float)std::atof(v[8].c_str()) : 0.0f, v.size() > 10 ? (float)std::atof(v[9].c_str()) : 0.0f});
         }
     }
-    // hwwatch.csv beside objrects.txt (cfg hwwatch=<offset>): the ticks at which the game wrote 4 bytes into the player's field at ST_HWOFF (default 0xb8c) and the value it wrote -- a trigger the shadow does not run (the gravity trigger
-    // writes +0xb8c); fed back at the point of the step where the layer does such writes
+
     std::map<long long, unsigned> hwWrites;
-    long long hwUsed = 0;   // how many of the game's recorded writes were put into the shadow (a window that is IDENTICAL with injected values is not a match of the shadow's own code)
+    long long hwUsed = 0;
     size_t hwOffset = std::getenv("ST_HWOFF") ? (size_t)std::strtoull(std::getenv("ST_HWOFF"), nullptr, 0) : 0xb8c;
-    if (std::getenv("ST_HW")) {   // opt-in (ST_HW=1): a stale hwwatch.csv of another offset left in a capture folder must not be injected silently
+    if (std::getenv("ST_HW")) {
         std::string dir = argv[2];
         const size_t slash = dir.find_last_of("/\\");
         dir = slash == std::string::npos ? "" : dir.substr(0, slash + 1);
@@ -347,7 +338,7 @@ int main(int argc, char** argv) {
             hwWrites[std::atoll(v[0].c_str())] = (unsigned)std::strtoul(v[8].c_str(), nullptr, 16);
         }
     }
-    std::function<void(size_t)> onMoved;   // the shadow's section index re-files a mover whose centre changed (SelfShadow::moverMoved)
+    std::function<void(size_t)> onMoved;
     auto applyMovers = [&](long long T) {
         for (auto& kv : wt) {
             auto oi = objIdx.find(kv.first);
@@ -362,34 +353,34 @@ int main(int argc, char** argv) {
             const GObj& b = baseObjs[oi->second];
             const float dx = r.x - r0.x, dy = r.y - r0.y;
             const float cx0 = o.cx, cy0 = o.cy;
-            if (!r.hasLast) { o.prevCx = o.cx; o.prevCy = o.cy; }   // +0x4d0 / +0x4d4: where it was before this move (a capture without wtlast: the previous reading)
+            if (!r.hasLast) { o.prevCx = o.cx; o.prevCy = o.cy; }
             o.cx = r.x + (b.cx - r0.x); o.cy = r.y + (b.cy - r0.y);
-            if (r.hasLast) { o.prevCx = r.lx + (b.cx - r0.x); o.prevCy = r.ly + (b.cy - r0.y); }   // cfg wtlast: the live object's own last position (moveObjects sets it only for a Move action's group, and only when the layer counter differs)   // the game: node position + box offset; the rect: centre - size / 2
-            const bool sized = r.w > 0.0f && r.h > 0.0f && !ST_NOSIZE;   // a Scale trigger changes the rect: the game's own size, not the one the level started with
+            if (r.hasLast) { o.prevCx = r.lx + (b.cx - r0.x); o.prevCy = r.ly + (b.cy - r0.y); }
+            const bool sized = r.w > 0.0f && r.h > 0.0f && !ST_NOSIZE;
             if (sized) { o.rw = r.w; o.rh = r.h; }
-            if (sized && b.radius > 0.0f && b.rw > 0.0f && b.rh > 0.0f && r.rot == r0.rot) { o.scaleX = b.scaleX * (r.w / b.rw); o.scaleY = b.scaleY * (r.h / b.rh); }   // a round hazard's radius follows the node scale (circleHit: max(scaleX, scaleY) * radius), which a Scale trigger has changed
-            o.gscale = (sized && b.rw > 0.0f && b.rh > 0.0f) ? 0.5f * (r.w / b.rw + r.h / b.rh) : 1.0f;   // the corners GD gave us are for the size the level started with
+            if (sized && b.radius > 0.0f && b.rw > 0.0f && b.rh > 0.0f && r.rot == r0.rot) { o.scaleX = b.scaleX * (r.w / b.rw); o.scaleY = b.scaleY * (r.h / b.rh); }
+            o.gscale = (sized && b.rw > 0.0f && b.rh > 0.0f) ? 0.5f * (r.w / b.rw + r.h / b.rh) : 1.0f;
             o.rx = o.cx - (sized ? r.w : b.rw) * 0.5f; o.ry = o.cy - (sized ? r.h : b.rh) * 0.5f;
             (void)dx; (void)dy;
-            if (r.rot != r0.rot || b.rot != r0.rot) {   // a turning object: the rect is the bounding box of the box at its angle, the oriented box is the box itself
+            if (r.rot != r0.rot || b.rot != r0.rot) {
                 float ubw = b.bw, ubh = b.bh;
                 if (!(ubw > 0.0f && ubh > 0.0f)) {
                     const bool right = std::fmod(std::fabs(b.rot), 90.0f) == 0.0f;
                     if (right) { const bool odd = std::fmod(std::fabs(b.rot), 180.0f) != 0.0f; ubw = odd ? b.rh : b.rw; ubh = odd ? b.rw : b.rh; }
                     else { ubw = b.w0 * b.scaleX; ubh = b.h0 * b.scaleY; }
                 }
-                if (sized && b.rw > 0.0f && b.rh > 0.0f && !(b.rot != 0.0f)) { ubw *= r.w / b.rw; ubh *= r.h / b.rh; }   // the unrotated box at the size the game holds now
+                if (sized && b.rw > 0.0f && b.rh > 0.0f && !(b.rot != 0.0f)) { ubw *= r.w / b.rw; ubh *= r.h / b.rh; }
                 const float ang = r.rot * 0.017453292f;
                 const float cs = std::fabs(std::cos(ang)), sn = std::fabs(std::sin(ang));
                 o.bw = ubw; o.bh = ubh; o.rot = r.rot; o.oriented = true;
                 o.rw = ubw * cs + ubh * sn; o.rh = ubw * sn + ubh * cs;
                 o.rx = o.cx - o.rw * 0.5f; o.ry = o.cy - o.rh * 0.5f;
-            } else if (sized && o.oriented && !o.hasGc && b.rw > 0.0f && b.rh > 0.0f && std::fabs(r.w / b.rw - r.h / b.rh) < 1e-3f && std::fmod(std::fabs(b.rot), 90.0f) != 0.0f) {   // a rotated box that stands still while a Scale trigger shrinks it: the oriented box shrinks about its centre as well (objrects' w0 / h0 are the size the level started with)
+            } else if (sized && o.oriented && !o.hasGc && b.rw > 0.0f && b.rh > 0.0f && std::fabs(r.w / b.rw - r.h / b.rh) < 1e-3f && std::fmod(std::fabs(b.rot), 90.0f) != 0.0f) {
                 const bool known = b.bw > 0.0f && b.bh > 0.0f;
                 o.bw = (known ? b.bw : b.w0 * b.scaleX) * (r.w / b.rw);
                 o.bh = (known ? b.bh : b.h0 * b.scaleY) * (r.h / b.rh);
             }
-            {   // the group toggle: read one row behind the positions (a toggle the layer runs after the pass of its step is on for the NEXT pass: w_<custom>_1822, the force block 3645 at t=2029 / 2030)
+            {
                 const WRow* ro = &r;
                 if (ST_ONLAG) { size_t qq = p; while (qq > 0 && rows[qq].t > T - 1) --qq; ro = &rows[qq]; if (ro->t > T - 1) ro = &rows.front(); }
                 if (ro->on == 0) o.inactive = true; else if (ro->on == 1) o.inactive = false;
@@ -398,8 +389,8 @@ int main(int argc, char** argv) {
         }
     };
     SelfShadow sh;
-    sh.keepImages = true;   // (this tool compares the whole images at the buttons and at the pass's entry)
-    // ST_DUAL=1 (--shadowdual's port, dp/selfshadow_dual.hpp): player 2 is stepped with player 1 and compared with the game's player-2 rows (cfg btrawp2 / ctrawp2)
+    sh.keepImages = true;
+
     const bool dualOn = std::getenv("ST_DUAL") != nullptr;
     DualShadow ds;
     ds.sh = &sh;
@@ -410,7 +401,7 @@ int main(int argc, char** argv) {
     std::map<size_t, P2Byte> p2Bytes;
     long long p2PhysFirst = -1; std::string p2PhysTxt;
     int p2Shown = 0;
-    {   // the frame phase: a98 (the position the last frame ended with) changes at the first step of the next frame
+    {
         std::vector<uint8_t> prevPre; long long prevT = -1;
         for (auto& pk : passes) {
             if (!prevPre.empty() && pk.first == prevT + 1 && std::memcmp(prevPre.data() + 0xa98, pk.second.pre.data() + 0xa98, 8) != 0) { sh.frameEndMod = (int)(prevT % sh.frameLen); break; }
@@ -419,13 +410,13 @@ int main(int argc, char** argv) {
     }
     sh.world = &objs;
     sh.index();
-    {   // the objects applyMovers moves: the shadow files every other object in its section cell once
+    {
         std::vector<int> mv;
         for (const auto& kv : wt) if (objIdx.count(kv.first)) mv.push_back(kv.first);
         sh.setMovers(mv, true);
         onMoved = [&sh](size_t i) { sh.moverMoved(i); };
     }
-    {   // levelsettings.txt beside objrects.txt: the circle test's version and dynamic level height
+    {
         std::string dir = argv[2];
         const size_t slash = dir.find_last_of("/\\");
         dir = slash == std::string::npos ? "" : dir.substr(0, slash + 1);
@@ -438,10 +429,8 @@ int main(int argc, char** argv) {
         }
     }
     sh.L = L;
-    sh.prepareNeighbourhood();   // the section index (dynHeight is known now): built once here, not inside the first step
-    // ST_ROUNDTRIP (S2 stage 2, dp/shadow_state.hpp): bit 1 = the closed loop -- the shadow is packed into a ShadowLite after every step and the next step runs on
-    // a SelfShadow unpacked from it over the seed's image (stdout must not change); bit 2 = every btraw head image of the window is seeded, packed and unpacked,
-    // and the carried words and the sets compared (stderr `rtlit:`). Off: nothing below runs.
+    sh.prepareNeighbourhood();
+
     const int rtMode = std::getenv("ST_ROUNDTRIP") ? std::atoi(std::getenv("ST_ROUNDTRIP")) : 0;
     SlWorld rtW;
     ShadowLite rtSl;
@@ -451,7 +440,7 @@ int main(int argc, char** argv) {
     long long litHeads = 0, litWordsBad = 0, litSetsBad = 0, litEverBad = 0, litOver = 0;
     std::set<size_t> litUncarried;
     std::vector<uint8_t> litTmpl;
-    SelfShadow rtLit, rtBack;   // bit 2's scratch shadows (the same world, their own sets)
+    SelfShadow rtLit, rtBack;
     SlWorld rtLitW;
     if (rtMode) {
         std::vector<uint8_t> mvFlag(objs.size(), 0);
@@ -461,8 +450,8 @@ int main(int argc, char** argv) {
         rtLit.world = &objs; rtLit.index(); rtLit.dynHeight = sh.dynHeight;
         rtBack.world = &objs; rtBack.index();
     }
-    bool rngAttemptStart = false;   // ST_RNG=a0: the generator is 0 at every attempt start (the mod's rngfix pins it; measured by hwabs), advanced once per earlier pick of a group of several
-    {   const char* rs = std::getenv("ST_RNG");   // the exit group of a Teleport trigger: triggers.txt (target) + objgroups.txt (members, in uid order), the generator's state before the window's first pick from ST_RNG
+    bool rngAttemptStart = false;
+    {   const char* rs = std::getenv("ST_RNG");
         std::string dir = argv[2];
         const size_t slash = dir.find_last_of("/\\");
         dir = slash == std::string::npos ? "" : dir.substr(0, slash + 1);
@@ -472,30 +461,27 @@ int main(int argc, char** argv) {
         { std::ifstream tf(dir + "triggers.txt"); std::string ln; std::getline(tf, ln); int tcol = -1; { std::istringstream hs(ln); std::string c; int i = 0; while (std::getline(hs, c, ',')) { if (c == "target") tcol = i; ++i; } }
           while (tcol >= 0 && std::getline(tf, ln)) { std::istringstream is(ln); std::string c; int i = 0, uid = -1, id = 0, tg = 0; while (std::getline(is, c, ',')) { if (i == 0) uid = std::atoi(c.c_str()); else if (i == 1) id = std::atoi(c.c_str()); else if (i == tcol) tg = std::atoi(c.c_str()); ++i; } if (id == 3022 && members.count(tg)) sh.tpExit[uid] = members[tg]; } }
         if (rs) { rngAttemptStart = std::string(rs) == "a0"; sh.rng = rngAttemptStart ? 0u : (uint32_t)std::strtoull(rs, nullptr, 0); sh.rngOn = true; }
-        if (!std::getenv("ST_MEMBERORDER")) for (auto& kv : sh.tpExit) std::reverse(kv.second.begin(), kv.second.end());   // measured (hwwatch on the generator + the landing y of 76 picks): the target group array holds its objects in descending uid order
+        if (!std::getenv("ST_MEMBERORDER")) for (auto& kv : sh.tpExit) std::reverse(kv.second.begin(), kv.second.end());
         if (rs) std::printf("exit groups: %zu teleport triggers, rng state %08x\n", sh.tpExit.size(), (unsigned)sh.rng);
     }
-    const bool physOn = std::getenv("ST_PHYS") != nullptr; long long physFirst = -1, physSteps = 0; double physMaxX = 0, physMaxY = 0, physMaxV = 0;   // ST_PHYS=1: where the difference reaches x, y or vy (entry image)
+    const bool physOn = std::getenv("ST_PHYS") != nullptr; long long physFirst = -1, physSteps = 0; double physMaxX = 0, physMaxY = 0, physMaxV = 0;
     const char* touchCmp = std::getenv("ST_TOUCHCMP"); dp::gdtouch::TouchDecider touchDec; std::set<std::pair<long long, int>> touchCalls; std::set<int> touchUid; std::map<long long, std::set<int>> touchOverlap; long long touchFirst = -1, touchLast = -1;
-    if (touchCmp) {   // triggers.txt beside objrects.txt (the trigger export): its `touch` column is the trigger's own Touch Triggered option; objrects' column is 1 on every ring
+    if (touchCmp) {
         std::string dir = argv[2]; const size_t slash = dir.find_last_of("/\\"); dir = slash == std::string::npos ? "" : dir.substr(0, slash + 1);
         std::ifstream tf(dir + "triggers.txt"); std::string ln; std::getline(tf, ln); int tcol = -1; { std::istringstream hs(ln); std::string c; int i = 0; while (std::getline(hs, c, ',')) { if (c == "touch") tcol = i; ++i; } }
         while (tcol >= 0 && std::getline(tf, ln)) { std::istringstream is(ln); std::string c; int i = 0, uid = -1, tv = 0; while (std::getline(is, c, ',')) { if (i == 0) uid = std::atoi(c.c_str()); else if (i == tcol) tv = std::atoi(c.c_str()); ++i; } if (tv == 1) touchUid.insert(uid); }
     }
-    // ST_OWNLAYER=1 (S2 stage 2 preparation, dp/shadow_layer.hpp): the layer words the portals decide -- Free Mode (+0x311), dual (+0x422), the flying band
-    // (getMinPortalY / getMaxPortalY, branch B) and +0x764 -- and the level's ceiling word (+0x37a8, result.txt's maxplayy) are the shadow's own instead of ctraw's.
-    // Still copied: the zoom (+0x1a8 / +0x1ac), the mirror tween (+0x41c), +0x317c / +0x317e, the grid scales; from dump.csv per tick: camOffY (+0x1b4) and
-    // the static camera's +0x23c / +0x2a0 (branch A). Where the shadow cannot give the band (branch A, a dual, the seed's height unknown) ctraw's is used and counted.
+
     const bool ownLayer = std::getenv("ST_OWNLAYER") != nullptr;
     ShadowLayer own;
     bool ownSeeded = false;
     struct DumpLayer { float bandst = 0.0f, camOffY = 0.0f; int bandmode = 0; };
     std::map<long long, DumpLayer> dumpLayer;
-    std::map<int, std::pair<bool, float>> portalFree;   // uid -> (objrects `free`, cy as placed)
+    std::map<int, std::pair<bool, float>> portalFree;
     bool ceilKnown = false; float ceilOwn = 0.0f;
     struct OwnCmp { long long bad = 0, first = -1; };
     OwnCmp cmpFree, cmpDual, cmpMin, cmpMax, cmpW764, cmpCeil, cmpFlip;
-    long long bandCopied[4] = {0, 0, 0, 0}, w764Copied = 0, flipCopied = 0, ownSteps = 0, ownPortals = 0;   // band copied: branch A, dual, height unknown, no dump row
+    long long bandCopied[4] = {0, 0, 0, 0}, w764Copied = 0, flipCopied = 0, ownSteps = 0, ownPortals = 0;
     if (ownLayer) {
         std::string dir = argv[2];
         const size_t slash = dir.find_last_of("/\\");
@@ -530,17 +516,16 @@ int main(int argc, char** argv) {
         {
             std::ifstream rf(dir + "result.txt");
             std::string rl;
-            while (std::getline(rf, rl)) if (rl.rfind("maxplayy: ", 0) == 0) { const size_t p = rl.find(" v="); if (p != std::string::npos) { ceilOwn = (float)std::atof(rl.c_str() + p + 3); ceilKnown = true; } break; }   // (the first maxplayy line: the level's value at t=1)
+            while (std::getline(rf, rl)) if (rl.rfind("maxplayy: ", 0) == 0) { const size_t p = rl.find(" v="); if (p != std::string::npos) { ceilOwn = (float)std::atof(rl.c_str() + p + 3); ceilKnown = true; } break; }
         }
     }
     long long compared = 0, badEntry = 0, badExit = 0, badNext = 0, otherCalls = 0;
-    // A capture of a run that ended in a death: result.txt beside the files says at which tick. The shadow stops at the kill (destroyPlayer's own writes -- +0x9c8, the previous position, the dirty bytes -- are not modelled), so at that step it is asked one thing: did it die too. A death anywhere else is a false death.
-    // the Options triggers' timeline (gd-04's trig_replay --hidden: "player N controls disabled|enabled in step T"), from --events <file> or ST_EVENTS or events.txt beside objrects.txt: player 1's lines are the shadow's input
+
     std::map<long long, int> ctrlEvents;
-    std::map<long long, float> gravEvents;   // "gravity V (player 0, trigger U) in step T": player 1's +0xb8c := V in step T (+ ST_GRAVSHIFT)
-    std::set<long long> tpSpawn;   // the steps whose Teleport trigger is spawn-fired: it runs between the end of one step and the next, so the previous-position floats keep the old position
-    std::map<long long, int> tpGameEvents;   // "teleport (the game's call) trigger U (id 3022) in step T": the game's own calls; when a timeline has any, they replace the shadow's "fired" lines
-    std::map<long long, int> tpEvents;  // "trigger N fired in step T" (a Teleport trigger, from trigfire): the shadow's step is T + ST_TRIGSHIFT (default 1)
+    std::map<long long, float> gravEvents;
+    std::set<long long> tpSpawn;
+    std::map<long long, int> tpGameEvents;
+    std::map<long long, int> tpEvents;
     {
         std::string ev = std::getenv("ST_EVENTS") ? std::getenv("ST_EVENTS") : "";
         if (ev.empty()) { std::string dd = argv[2]; const size_t ds = dd.find_last_of("/\\"); dd = ds == std::string::npos ? "" : dd.substr(0, ds + 1); std::ifstream probe(dd + "events.txt"); if (probe) ev = dd + "events.txt"; }
@@ -551,7 +536,7 @@ int main(int argc, char** argv) {
                 { float gv = 0; int gp = 0, gu = 0; long long gs = 0; if (std::sscanf(el.c_str() + (el.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0), "gravity %f (player %d, trigger %d) in step %lld", &gv, &gp, &gu, &gs) == 4) { if (gp == 0) gravEvents[gs + (std::getenv("ST_GRAVSHIFT") ? std::atoll(std::getenv("ST_GRAVSHIFT")) : 0)] = gv; continue; } }
                 { int tu = 0; long long ts = 0; const char* gc = std::strstr(el.c_str(), "(the game's call) trigger"); if (gc && std::sscanf(gc, "(the game's call) trigger %d (id 3022) in step %lld", &tu, &ts) == 2) { { const bool sp = std::strstr(el.c_str(), "spawn=1") != nullptr; const long long sh1 = std::getenv("ST_TRIGSHIFT") ? std::atoll(std::getenv("ST_TRIGSHIFT")) : (sp ? -1 : 0); tpGameEvents[ts + sh1] = tu; if (sp) tpSpawn.insert(ts + sh1); } continue; } }
                 { int tu = 0; long long ts = 0; const char* tp = std::strstr(el.c_str(), "trigger"); if (tp && std::sscanf(tp, "trigger %d fired in step %lld", &tu, &ts) == 2) { tpEvents[ts + (std::getenv("ST_TRIGSHIFT") ? std::atoll(std::getenv("ST_TRIGSHIFT")) : 0)] = tu; continue; } }
-                const char* pp = std::strstr(el.c_str(), "player");   // (the first line can carry a byte-order mark)
+                const char* pp = std::strstr(el.c_str(), "player");
                 if (pp && std::sscanf(pp, "player %d controls %15s in step %lld", &pl, what, &st) == 3 && pl == 1) ctrlEvents[st] = std::string(what) == "disabled" ? 1 : 2;
             }
             if (!tpGameEvents.empty()) tpEvents = tpGameEvents;
@@ -575,19 +560,19 @@ int main(int argc, char** argv) {
     for (auto& pk : passes) {
         const long long t = pk.first;
         if (t > to || t < firstHead) continue;
-        const bool counting = t >= from;   // a capture that starts before --from (btraw / ctraw from the last input before the window): the shadow runs from the first head it has and only the steps from --from on are compared and counted
+        const bool counting = t >= from;
         if (!counting && std::getenv("ST_NOWARM")) continue;
         TickRows empty;
         auto tit = ticks.find(t);
         const TickRows& tr0 = tit != ticks.end() ? tit->second : empty;
-        if (!open && !seeded && !tr0.haveHead) continue;   // the closed form starts from a head image: a start tick without one used to run the shadow on an empty image and call the window IDENTICAL (found 2026-10-29)
+        if (!open && !seeded && !tr0.haveHead) continue;
         auto pit = passes.find(t);
         if (open && !tr0.haveHead) continue;
         std::pair<const long long, TickRows> kv(t, tr0);
         const Snap& head = kv.second.head;
         if (!seeded || open) {
             sh.img.b = head.img;
-            if (head.hasSlots && !std::getenv("ST_NOSLOTS")) {   // the image holds the game's heap addresses in its object slots; the shadow keeps uid + 1 there: the recorded uids put the objects the game means back (a cube's SnappedTo, the ground, the ceiling...)
+            if (head.hasSlots && !std::getenv("ST_NOSLOTS")) {
                 for (size_t off : {(size_t)0x5e8, (size_t)0x5f0, (size_t)0x600, (size_t)0x608, (size_t)0x610, (size_t)0x618, (size_t)0x680, (size_t)0x890}) {
                     auto sit = head.slots.find(off);
                     sh.img.put<int64_t>(off, sit == head.slots.end() ? 0 : (int64_t)sit->second + 1);
@@ -599,9 +584,9 @@ int main(int argc, char** argv) {
             sh.usedRings = dp::FlatSet<int>(head.used.begin(), head.used.end());
             for (int k = 1; k <= 3; ++k) sh.holding[k] = head.hold.size() >= 3 && head.hold[(size_t)k - 1] == '1';
             sh.layerTime = sh.img.f64(po::Time) - sh.stepSeconds;
-            if (!seeded) { if (!wt.empty()) applyMovers(t + wtShift - 1); sh.seedMemory(); if (const char* wu = std::getenv("ST_WATCH")) std::fprintf(stderr, "seed t=%lld ever has %s: %d gate: %d\n", t, wu, (int)sh.ever.count(std::atoi(wu)), (int)sh.gate.count(std::atoi(wu))); }   // the seed looks at the objects where they are now, not where the level put them
+            if (!seeded) { if (!wt.empty()) applyMovers(t + wtShift - 1); sh.seedMemory(); if (const char* wu = std::getenv("ST_WATCH")) std::fprintf(stderr, "seed t=%lld ever has %s: %d gate: %d\n", t, wu, (int)sh.ever.count(std::atoi(wu)), (int)sh.gate.count(std::atoi(wu))); }
             seeded = true;
-            if (dualOn && !ds.everBorn && pit->second.hasL && pit->second.L.dual) {   // a window that starts inside a dual: player 2 from its own head image (btraw who = 2), seeded as player 1 is
+            if (dualOn && !ds.everBorn && pit->second.hasL && pit->second.L.dual) {
                 auto t2 = ticks2.find(t);
                 if (t2 != ticks2.end() && t2->second.haveHead) {
                     const Snap& h2 = t2->second.head;
@@ -616,48 +601,48 @@ int main(int argc, char** argv) {
                     std::printf("dual: player 2 seeded from its head image at t=%lld\n", t);
                 } else std::printf("dual: the window starts inside a dual with no player-2 head image at t=%lld (player 2 not modelled)\n", t);
             }
-            if ((rtMode & 1) && rtTmpl.empty()) { rtTmpl = sh.img.b; rtSl = ShadowLite{}; slSeedRule(sh, rtW, rtSl); slPack(sh, rtW, rtSl); }   // the seed's image is the template
+            if ((rtMode & 1) && rtTmpl.empty()) { rtTmpl = sh.img.b; rtSl = ShadowLite{}; slSeedRule(sh, rtW, rtSl); slPack(sh, rtW, rtSl); }
         }
         SelfIn in;
         in.tick = t;
         in.press1 = kv.second.press ? 1 : 0;
-        if (!std::getenv("ST_MODFRAMES")) { in.dt = (float)(((1.0 / 60.0) / pit->second.n) * 60.0); sh.stepSeconds = (double)in.dt / 60.0; }   // the clock advances by the float dt over 60 (a frame of 40 steps: 0.0004166666728764312)
-        if (!std::getenv("ST_MODFRAMES")) { in.head = headTicks.count(t) ? 1 : 0; in.end = passes.count(t + 1) ? (headTicks.count(t + 1) ? 1 : 0) : -1; }   // ST_MODFRAMES=1: the old fixed four-step frames
-        in.release1 = kv.second.release ? 1 : 0;        if (std::getenv("ST_CTRLAUTO")) {   // ST_CTRLAUTO=1: each event's phase from the game's own bytes -- if +0xa33 already has the new value at the exit of the previous pass the event ran inside it (apply there, "late"), else between the passes (apply before the buttons)
+        if (!std::getenv("ST_MODFRAMES")) { in.dt = (float)(((1.0 / 60.0) / pit->second.n) * 60.0); sh.stepSeconds = (double)in.dt / 60.0; }
+        if (!std::getenv("ST_MODFRAMES")) { in.head = headTicks.count(t) ? 1 : 0; in.end = passes.count(t + 1) ? (headTicks.count(t + 1) ? 1 : 0) : -1; }
+        in.release1 = kv.second.release ? 1 : 0;        if (std::getenv("ST_CTRLAUTO")) {
             auto ce = ctrlEvents.find(t + 1);
             auto pp = passes.find(t);
             if (ce != ctrlEvents.end() && pp != passes.end() && pp->second.post.size() > 0xa34 && pp->second.pre.size() > 0xa34 && pp->second.post[0xa33] == (ce->second == 1 ? 1 : 0) && pp->second.pre[0xa33] != pp->second.post[0xa33]) { in.ctrl = ce->second; in.ctrlLate = 1; }
             else { auto ce2 = ctrlEvents.find(t); if (ce2 != ctrlEvents.end()) in.ctrl = ce2->second; }
-        } else if (std::getenv("ST_CTRLAFTER")) { auto ce = ctrlEvents.find(t + 1); if (ce != ctrlEvents.end()) in.ctrlAfter = ce->second; }   // ST_CTRLAFTER=1: the event runs after the previous step's pass was recorded (a spawn / timed Options trigger)
-        else if (std::getenv("ST_CTRLLATE")) { auto ce = ctrlEvents.find(t + 1); if (ce != ctrlEvents.end()) { in.ctrl = ce->second; in.ctrlLate = 1; } }   // ST_CTRLLATE=1: the event is applied at the END of the previous step's pass (a touch trigger: the game's byte changes inside the pass)
+        } else if (std::getenv("ST_CTRLAFTER")) { auto ce = ctrlEvents.find(t + 1); if (ce != ctrlEvents.end()) in.ctrlAfter = ce->second; }
+        else if (std::getenv("ST_CTRLLATE")) { auto ce = ctrlEvents.find(t + 1); if (ce != ctrlEvents.end()) { in.ctrl = ce->second; in.ctrlLate = 1; } }
         else { auto ce = ctrlEvents.find(t); if (ce != ctrlEvents.end()) in.ctrl = ce->second; }
         { auto te = tpEvents.find(t); if (te != tpEvents.end() && (tpSpawn.count(t) || std::getenv("ST_TPHEAD")) && !(tpSpawn.count(t) && std::getenv("ST_TPEND"))) { in.tpUid = te->second; in.tpSpawn = tpSpawn.count(t) ? 1 : 0; } }
-        { auto te = tpEvents.find(t + 1); if (te != tpEvents.end() && tpSpawn.count(t + 1) && std::getenv("ST_TPEND")) in.tpEndUid = te->second; }   // ST_TPEND=1: a spawn-fired trigger at the very end of the step before (the next head has it)   // a spawn-fired trigger runs at the head of its step
-        { auto te = tpEvents.find(t + 1); if (te != tpEvents.end() && !tpSpawn.count(t + 1) && !std::getenv("ST_TPHEAD")) in.tpLateUid = te->second; }   // an x-crossing one at the end of the step before (checkSpawnObjects follows the pass)
+        { auto te = tpEvents.find(t + 1); if (te != tpEvents.end() && tpSpawn.count(t + 1) && std::getenv("ST_TPEND")) in.tpEndUid = te->second; }
+        { auto te = tpEvents.find(t + 1); if (te != tpEvents.end() && !tpSpawn.count(t + 1) && !std::getenv("ST_TPHEAD")) in.tpLateUid = te->second; }
         { auto ge = gravEvents.find(t); if (ge != gravEvents.end()) { in.hasGrav = 1; in.gravMod = ge->second; } }
         otherCalls += kv.second.other;
         sh.worldPhase = [&](long long T) {
             if (!wt.empty()) applyMovers(T + wtShift);
-            auto hit = hwWrites.find(T - 1);   // the trigger writes a game run recorded (hwwatch.csv): measured to land after the collision pass of the tick it is labelled with (post image old, next pre image new), i.e. before the next update
+            auto hit = hwWrites.find(T - 1);
             if (hit != hwWrites.end()) { sh.img.put<uint32_t>(hwOffset, hit->second); ++hwUsed; }
         };
-        if (!wt.empty()) applyMovers(t + wtShift - 1);   // the buttons phase runs before the layer moves the objects: they are where the last step left them
-        static const bool layerFreeze = std::getenv("ST_LAYERFREEZE") != nullptr;   // ST_LAYERFREEZE=1 (S2 stage 1, fair arm): the layer words below are taken from ctraw at the shadow's first step only (tick F, the model's start) and held
-        static bool layerTaken = false;                                              // after that; what the game's layer does to them inside the window the shadow must work out itself, as the model does
-        if (pit->second.hasL && !(layerFreeze && layerTaken)) {   // copied: speedA/B, freeMode, dual, w764, flipAmt, f317c/e, scaleX/Y, ceilWord, maxPortalY/minPortalY (f1cf stays the levelsettings value)
+        if (!wt.empty()) applyMovers(t + wtShift - 1);
+        static const bool layerFreeze = std::getenv("ST_LAYERFREEZE") != nullptr;
+        static bool layerTaken = false;
+        if (pit->second.hasL && !(layerFreeze && layerTaken)) {
             const bool f1 = sh.L.f1cf; sh.L = pit->second.L; sh.L.f1cf = f1;
             if (layerFreeze) { layerTaken = true; std::fprintf(stderr, "layerfreeze: layer taken at t=%lld\n", t); }
         }
         DumpLayer dl; bool dlHave = false; float zoomIn = 0.0f;
-        if (ownLayer && pit->second.hasL) {   // ST_OWNLAYER: the ported words are the shadow's (the rest stays as ctraw has it, or as ST_LAYERFREEZE took it at the first step)
+        if (ownLayer && pit->second.hasL) {
             const Layer& G = pit->second.L;
-            static DumpLayer dlFrozen; static bool dlFrozenHave = false, dlTaken = false;   // with ST_LAYERFREEZE the dump's inputs (camOffY, +0x23c / +0x2a0) are held from the first step as well
+            static DumpLayer dlFrozen; static bool dlFrozenHave = false, dlTaken = false;
             if (!(layerFreeze && dlTaken)) { auto di = dumpLayer.find(t); dlFrozenHave = di != dumpLayer.end(); if (dlFrozenHave) dlFrozen = di->second; dlTaken = true; }
             dl = dlFrozen; dlHave = dlFrozenHave;
-            zoomIn = sh.L.speedA;   // the zoom the ported band divides by: ctraw's, or the frozen one
+            zoomIn = sh.L.speedA;
             const bool branchA = dl.bandst != 0.0f && dl.bandmode == 0;
             if (!ownSeeded) { own.seed(G.freeMode, pit->second.f312, G.dual, pit->second.f310, pit->second.c308, G.w764, G.speedA, dl.camOffY, branchA || !dlHave, G.minPortalY, G.maxPortalY); own.seedFlip(pit->second.f418, G.flipAmt); ownSeeded = true; }
-            else own.advanceFlip((float)sh.stepSeconds);   // the mirror tween advances once per step before the pass
+            else own.advanceFlip((float)sh.stepSeconds);
             if (own.flipKnown) sh.L.flipAmt = own.flipAmt; else ++flipCopied;
             sh.L.freeMode = own.freeMode;
             sh.L.dual = own.dual;
@@ -677,11 +662,11 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "ownlayer t=%lld free %d/%d dual %d/%d min %.9g/%.9g max %.9g/%.9g w764 %.9g/%.9g (mine/game) centre %.9g H %.9g known %d zoom %.9g off %.9g A %d\n", t, (int)sh.L.freeMode, (int)G.freeMode, (int)sh.L.dual, (int)G.dual, sh.L.minPortalY, G.minPortalY, sh.L.maxPortalY, G.maxPortalY, sh.L.w764, G.w764, own.centre, own.height, (int)own.heightKnown, zoomIn, dl.camOffY, (int)branchA);
             }
         }
-        if (const char* mv = std::getenv("ST_MOVER")) {   // ST_MOVER=uid:tick -- the mover as the pass will see it (cx cy and last cx cy), to compare two runs that disagree
+        if (const char* mv = std::getenv("ST_MOVER")) {
             int mu = 0; long long mt = 0;
             if (std::sscanf(mv, "%d:%lld", &mu, &mt) == 2 && t == mt) for (const GObj& o : objs) if (o.uid == mu) std::fprintf(stderr, "mover %d at t=%lld before the step: c=(%.6f,%.6f) last=(%.6f,%.6f) rect y %.6f h %.6f\n", mu, t, o.cx, o.cy, o.prevCx, o.prevCy, o.ry, o.rh);
         }
-        if ((rtMode & 2) && tr0.haveHead) {   // the literal round trip of this tick's head image (the world as it stands; the main shadow is not touched)
+        if ((rtMode & 2) && tr0.haveHead) {
             const Snap& hd = tr0.head;
             SelfShadow& a = rtLit;
             a.img.b = hd.img;
@@ -695,7 +680,7 @@ int main(int argc, char** argv) {
             slSeedRule(a, rtLitW, q);
             rtLitW.actIdx.clear();
             slPack(a, rtLitW, q);
-            rtLitW.actIdx.clear();   // (unpack then only sets flags pack found set: the world is not changed)
+            rtLitW.actIdx.clear();
             slUnpack(q, litTmpl, rtLitW, rtBack, -3.0e38f);
             ++litHeads;
             if (q.flags & kSlOverflow) ++litOver;
@@ -723,7 +708,7 @@ int main(int argc, char** argv) {
             rtMaxEver = std::max(rtMaxEver, (int)rtSl.nEver); rtMaxAct = std::max(rtMaxAct, (int)rtSl.nAct); rtMaxGate = std::max(rtMaxGate, (int)rtSl.nGate);
             rtMaxUsed = std::max(rtMaxUsed, (int)rtSl.nUsed); rtMaxArr = std::max(rtMaxArr, (int)rtSl.nArr); rtMaxNow = std::max(rtMaxNow, (int)rtSl.nNow);
         }
-        if (ownLayer && ownSeeded && pit->second.hasL) {   // the portals the pass took, in its order, then +0x764 := getMaxPortalY() at the step's end
+        if (ownLayer && ownSeeded && pit->second.hasL) {
             for (const auto& f : out.fired) {
                 if (f.first < 1000) continue;
                 const int ty = f.first - 1000;
@@ -735,8 +720,7 @@ int main(int argc, char** argv) {
                 else if ((ty == 0xe || ty == 0xf) && !sh.L.f317c) { own.mirrorPortal(ty == 0xe, false); ++ownPortals; if (std::getenv("ST_OWNLAYERV")) std::fprintf(stderr, "ownlayer mirror t=%lld type %d uid %d\n", t, ty, f.second); }
                 else if (ty == 0x17 || ty == 0x18) { own.dualPortal(ty == 0x17, sy, fr, false, ShadowLayer::modeTypeOf(sh.img)); ++ownPortals; }
             }
-            // the static camera's branch as the step ends: checkSpawnObjects (which runs a Static Camera trigger) comes before the +0x764 store, so it is the next
-            // dump row's (measured: with this row's, the first step after a switch to branch A is one ulp-run off in 3 windows); camOffY stays this row's
+
             DumpLayer dn = dl; bool dnHave = dlHave;
             if (!layerFreeze) { auto di = dumpLayer.find(t + 1); if (di != dumpLayer.end()) { dn.bandst = di->second.bandst; dn.bandmode = di->second.bandmode; } }
             const bool branchA = dn.bandst != 0.0f && dn.bandmode == 0;
@@ -745,7 +729,7 @@ int main(int argc, char** argv) {
             if (own.w764Known) own.w764 = mx;
         }
         static FILE* const stOut = std::getenv("ST_STATE") ? std::fopen(std::getenv("ST_STATE"), "w") : nullptr;
-        if (stOut) {   // ST_STATE=<file> (S2 stage 1, tools/s2_stage1.py): the shadow's own state per step -- after the buttons (b*) and at the pass's exit (e*) -- one row per step, warm-up included; nothing else changes
+        if (stOut) {
             static bool hdr = false;
             if (!hdr) { std::fprintf(stOut, "tick,counting,bx,by,bvy,ex,ey,evy,mode,upside,size,dead,died,why,whyuid\n"); hdr = true; }
             const Mem& B = sh.atButtons; const Mem& E = sh.atExit;
@@ -757,7 +741,7 @@ int main(int argc, char** argv) {
         for (const auto& u : out.unsupportedBy) unsup[u.first] += u.second;
         if (verbose) { for (const auto& f : out.fired) { int id = -1; for (const GObj& o : objs) if (o.uid == f.second) id = o.objectId; std::printf("  t=%lld fired type %d uid %d id %d%s\n", t, f.first % 1000, f.second, id, f.first >= 1000 ? " (acted)" : ""); } }
         if (!counting) continue;
-        if (dualOn) {   // player 2: the game's pass rows (who = 2) against the shadow's player 2, by tick; a pass the game ran and the shadow did not (or the reverse) counts on its own
+        if (dualOn) {
             auto p2 = passes2.find(t);
             const bool game2 = p2 != passes2.end(), mine2 = out2.ran;
             if (game2 && !mine2) { ++p2Missing; if (p2FirstMissing < 0) p2FirstMissing = t; }
@@ -771,14 +755,14 @@ int main(int argc, char** argv) {
                 for (size_t w : d2E) ++w2Entry[w];
                 for (size_t w : d2X) ++w2Exit[w];
                 if ((!d2E.empty() || !d2X.empty()) && p2First < 0) p2First = t;
-                {   // ...byte by byte over the carried words: a byte that neither the game nor the shadow ever changes in the window is a constant (a newborn's heap leftovers in
-                    // padding, or a constant the birth got wrong), reported apart from the bytes that move
+                {
+
                     for (int ph = 0; ph < 2; ++ph) {
                         const std::vector<uint8_t>& g = ph == 0 ? p2->second.pre : p2->second.post;
                         const std::vector<uint8_t>& m = ph == 0 ? ds.two.atEntry.b : ds.two.atExit.b;
                         if (g.size() < 0xc50 || m.size() < 0xc50) continue;
                         for (size_t b = 0; b < 0xc50; ++b) {
-                            if (!slCarried(b) || ignored(b)) continue;   // (the pointer slots and the rest of the ignore list, as for player 1)
+                            if (!slCarried(b) || ignored(b)) continue;
                             P2Byte& pb = p2Bytes[b];
                             if (!pb.seen) { pb.seen = true; pb.g0 = g[b]; pb.m0 = m[b]; }
                             if (g[b] != pb.g0) pb.gMoved = true;
@@ -792,8 +776,8 @@ int main(int argc, char** argv) {
                     if (g.size() >= 0xa00 && m.size() >= 0xa00 && p2PhysFirst < 0 && (F(g, 0x4c) != F(m, 0x4c) || F(g, 0x50) != F(m, 0x50) || D(g, 0x9a8) != D(m, 0x9a8) || g[0x9c7] != m[0x9c7]))
                         { p2PhysFirst = t; p2PhysTxt = "x " + std::to_string(F(g, 0x4c)) + "/" + std::to_string(F(m, 0x4c)) + " y " + std::to_string(F(g, 0x50)) + "/" + std::to_string(F(m, 0x50)) + " vy " + std::to_string(D(g, 0x9a8)) + "/" + std::to_string(D(m, 0x9a8)) + " up " + std::to_string(g[0x9c7]) + "/" + std::to_string(m[0x9c7]) + " (game/mine, exit)"; }
                 }
-                {   // ...and only the words a step carries to the next (shadow_state.hpp slCarried, the ShadowLite footprint): a newborn player 2 has the game's heap leftovers
-                    // and pointers in the rest, which no step reads
+                {
+
                     bool bad = false;
                     for (size_t w : d2E) if (slCarried(w)) { bad = true; ++w2cEntry[w]; }
                     for (size_t w : d2X) if (slCarried(w)) { bad = true; ++w2cExit[w]; }
@@ -808,8 +792,8 @@ int main(int argc, char** argv) {
                     std::printf("p2 t=%lld: entry %zu words, exit %zu words; first (%s):", t, d2E.size(), d2X.size(), en ? "entry" : "exit");
                     int n = 0;
                     for (size_t w : first) {
-                        if (std::getenv("ST_P2CARRIED") && !slCarried(w)) continue;   // ST_P2CARRIED=1: only the carried words
-                        if (n++ >= (std::getenv("ST_P2WORDS") ? 400 : 8)) { std::printf(" ..."); break; }   // ST_P2WORDS=1: every word
+                        if (std::getenv("ST_P2CARRIED") && !slCarried(w)) continue;
+                        if (n++ >= (std::getenv("ST_P2WORDS") ? 400 : 8)) { std::printf(" ..."); break; }
                         uint32_t g, m;
                         std::memcpy(&g, ref.data() + w, 4);
                         std::memcpy(&m, mine.b.data() + w, 4);
@@ -829,7 +813,7 @@ int main(int argc, char** argv) {
             line("game", pit->second.pre, pit->second.post);
             line("mine", sh.atEntry.b, sh.atExit.b);
         }
-        if (const char* sw = std::getenv("ST_WORDS")) {   // ST_WORDS=tick:0xoff,0xoff -- the 8-byte words at those offsets, game vs mine, entry and exit (pointer slots are not compared otherwise)
+        if (const char* sw = std::getenv("ST_WORDS")) {
             long long wt0 = 0; int pos = 0;
             if (std::sscanf(sw, "%lld:%n", &wt0, &pos) >= 1 && t == wt0) {
                 std::string rest = sw + pos;
@@ -844,16 +828,16 @@ int main(int argc, char** argv) {
         const auto dE = diff(sh.atEntry, pit->second.pre);
         auto dX = diff(sh.atExit, pit->second.post);
         std::vector<size_t> dN;
-        const bool speedPending = sh.speedDirty;   // updateTimeMod runs at the head of the next step; the next head the game wrote already has it
+        const bool speedPending = sh.speedDirty;
         auto nit = ticks.find(t + 1);
         if (nit != ticks.end() && nit->second.haveHead && !(open == false && false)) {
-            Mem nextImg = sh.img;   // the next head is written after updateTimeMod of that step: apply it here instead of excluding its words (it clears and re-sets the ball's spin too)
+            Mem nextImg = sh.img;
             if (speedPending) upd::updateTimeMod(nextImg, sh.pendingSpeed);
             dN = diff(nextImg, nit->second.head.img);
-            dN.erase(std::remove_if(dN.begin(), dN.end(), [&](size_t w) { return (w >= 0xaa8 && w < 0xab0) || (w == 0x368 && (t + 1) % sh.frameLen == (sh.frameEndMod + 1) % sh.frameLen) ; }), dN.end());   // the clock the next head already advanced; the dirty bytes the next frame's head sets
+            dN.erase(std::remove_if(dN.begin(), dN.end(), [&](size_t w) { return (w >= 0xaa8 && w < 0xab0) || (w == 0x368 && (t + 1) % sh.frameLen == (sh.frameEndMod + 1) % sh.frameLen) ; }), dN.end());
         }
         if (deathTick >= 0 && t == deathTick) {
-            if (out.died) { ++deathAgree; deathWhy = out.why; deathUid = out.whyUid; dX.clear(); dN.clear(); }   // the death step: only the kill is compared
+            if (out.died) { ++deathAgree; deathWhy = out.why; deathUid = out.whyUid; dX.clear(); dN.clear(); }
             else ++deathMiss;
         } else if (out.died) { ++falseDeath; if (firstFalseDeath < 0) firstFalseDeath = t; }
         if (!dE.empty()) ++badEntry;
@@ -884,7 +868,7 @@ int main(int argc, char** argv) {
             std::printf("t=%lld ok\n", t);
         }
     }
-    if (touchCmp && std::getenv("ST_TOUCHPTT")) {   // ST_TOUCHPTT=<result.txt of the capture's own run, cfg hitboxtrace=1>: the decider against the game's own playerTouchedTrigger calls (the right truth; trigfire.csv below is a record of when triggers EXECUTED, possibly of another flight)
+    if (touchCmp && std::getenv("ST_TOUCHPTT")) {
         std::ifstream pIn(std::getenv("ST_TOUCHPTT"));
         const TouchTruth pt = loadPttTruth(pIn, touchUid);
         const TouchScore sc = scoreTouchCalls(touchCalls, pt.rows, touchFirst, touchLast, [](const std::pair<long long, int>&) { return true; });
@@ -894,17 +878,17 @@ int main(int argc, char** argv) {
             for (const auto& p : sc.misses) std::printf("  PTT-MISSED tick %lld uid %d\n", p.first, p.second);
         }
     }
-    if (touchCmp) {   // ST_TOUCHCMP=<trigfire.csv>: the touch triggers (objrects touch=1, type 0x14 / 0x2d) the pass overlapped, as rising edges of the overlap, against the game's own calls (trigfire.csv rows of those uids that no spawn made)
+    if (touchCmp) {
         std::fprintf(stderr, "touch: %zu touch=1 triggers in triggers.txt, %zu overlapped in some step\n", touchUid.size(), touchOverlap.size());
         std::ifstream tfIn(touchCmp);
-        const TouchTruth tt = loadTouchTruth(tfIn, touchUid, std::getenv("ST_TOUCHATT") ? std::atoi(std::getenv("ST_TOUCHATT")) : -1);   // the last attempt unless ST_TOUCHATT=<n>: trig_replay reads the last one too
+        const TouchTruth tt = loadTouchTruth(tfIn, touchUid, std::getenv("ST_TOUCHATT") ? std::atoi(std::getenv("ST_TOUCHATT")) : -1);
         const std::set<std::pair<long long, int>>& truth = tt.rows;
         { size_t inRange = 0; for (const auto& p : truth) if (p.first >= touchFirst - 1 && p.first <= touchLast) ++inRange; std::printf("touch truth: attempt %d of %d, %zu calls, %zu in the window's range\n", tt.attempt, tt.attempts, truth.size(), inRange); }
-        {   // the decider (dp/src/dp/trigtouch.hpp): a call at trigfire tick T = the rising edge of the overlap in the pass of tick T; the first pass has no history, so it is not judged
+        {
             long long hit = 0, extra = 0, miss = 0;
-            auto sameFlight = [&](const std::pair<long long, int>& p) { auto it = tt.px.find(p); auto pa = passes.find(p.first); if (it == tt.px.end() || pa == passes.end() || pa->second.pre.size() < 0x50) return true; float gx; std::memcpy(&gx, pa->second.pre.data() + 0x4c, 4); return std::fabs((double)gx - it->second) < 60.0; };   // a recording of another flight of the level has the player elsewhere at that tick
+            auto sameFlight = [&](const std::pair<long long, int>& p) { auto it = tt.px.find(p); auto pa = passes.find(p.first); if (it == tt.px.end() || pa == passes.end() || pa->second.pre.size() < 0x50) return true; float gx; std::memcpy(&gx, pa->second.pre.data() + 0x4c, 4); return std::fabs((double)gx - it->second) < 60.0; };
             long long otherFlight = 0;
-            {   // one set of comparable truth rows for all three counts (touch_truth.hpp scoreTouchCalls; tools/touch_truth_test.cpp)
+            {
                 const TouchScore sc = scoreTouchCalls(touchCalls, truth, touchFirst, touchLast, sameFlight);
                 hit = sc.hit; extra = sc.extra; miss = sc.miss; otherFlight = sc.skipped;
                 if (std::getenv("ST_TOUCHV")) {
@@ -917,7 +901,7 @@ int main(int argc, char** argv) {
         }
         for (int sh2 = -2; sh2 <= 3; ++sh2) {
             long long hit = 0, extra = 0, miss = 0; std::set<std::pair<long long, int>> pred;
-            for (const auto& kv : touchOverlap) for (int u : kv.second) { auto pv = touchOverlap.find(kv.first - 1); if (pv != touchOverlap.end() && pv->second.count(u)) continue; pred.insert({kv.first - 1 - sh2, u}); }   // predicted trigfire tick
+            for (const auto& kv : touchOverlap) for (int u : kv.second) { auto pv = touchOverlap.find(kv.first - 1); if (pv != touchOverlap.end() && pv->second.count(u)) continue; pred.insert({kv.first - 1 - sh2, u}); }
             for (const auto& p : pred) { if (p.first < touchFirst - 1 || p.first > touchLast) continue; if (truth.count(p)) ++hit; else ++extra; }
             for (const auto& p : truth) { if (p.first < touchFirst + 3 || p.first > touchLast - 3) continue; if (!pred.count(p)) ++miss; }
             if (sh2 == 0 && std::getenv("ST_TOUCHV")) { for (const auto& p : pred) if (p.first >= touchFirst - 1 && p.first <= touchLast) { int id = -1; for (const GObj& o : objs) if (o.uid == p.second) id = o.objectId; std::printf("  pred tick %lld uid %d id %d\n", p.first, p.second, id); } for (const auto& p : truth) if (p.first >= touchFirst - 5 && p.first <= touchLast + 5) { int id = -1; for (const GObj& o : objs) if (o.uid == p.second) id = o.objectId; std::printf("  truth tick %lld uid %d id %d\n", p.first, p.second, id); } }
@@ -982,5 +966,5 @@ int main(int argc, char** argv) {
         }
     }
     for (const auto& u : unsup) std::printf("  unsupported[%d]: %lld\n", u.first, u.second);
-    return compared == 0 ? 3 : (anyWrong ? 1 : 0);   // 0 only when something was compared and all of it matched; 3 = nothing observed
+    return compared == 0 ? 3 : (anyWrong ? 1 : 0);
 }

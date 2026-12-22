@@ -1,10 +1,4 @@
-// The one translation unit that compiles the solver core (dp/) for both the leveldp CLI and the
-// mod's first copy of it. dpcore.hpp is its whole face; nothing here may include a Geode, cocos
-// or Windows header.
-//
-// cli.hpp is the whole of leveldp -- the dp chain plus the front end as dp::cliMain. The CLI is a
-// three-line main() around cliMain below, and the mod calls solveInProcess below, so both run the
-// one compiled copy of the solver's code path rather than two compilations of it.
+
 #include "dp/cli.hpp"
 
 #include <cstdio>
@@ -17,7 +11,7 @@ namespace dpcore {
 
 int cliMain(int argc, char** argv) {
     const int rc = dp::cliMain(argc, argv);
-    if (dp::g_phaseProf && !dp::g_callStages.empty()) {   // leveldp under --phaseprof: the call's stages (print only)
+    if (dp::g_phaseProf && !dp::g_callStages.empty()) {
         std::printf("stages: %s\n", dp::g_callStages.c_str());
         std::fflush(stdout);
     }
@@ -44,8 +38,7 @@ void setFileSigHints(const std::unordered_map<std::string, std::string>& hints) 
 }
 
 int solveInProcess(const std::string& csv, const std::vector<std::string>& args) {
-    // The level comes from memory; the path argument is still required positionally, so it is
-    // given a name that says where the bytes really came from if it ever shows up in a message
+
     std::vector<std::string> argv{"leveldp", "(in-process level)"};
     argv.insert(argv.end(), args.begin(), args.end());
     std::vector<char*> ptr;
@@ -57,12 +50,10 @@ int solveInProcess(const std::string& csv, const std::vector<std::string>& args)
     try {
         rc = dp::cliMain((int)ptr.size(), ptr.data());
     } catch (...) {
-        rc = -2;   // never let an exception cross back into the game's frame
+        rc = -2;
     }
     dp::g_levelCsv.clear();
-    // The run's record of the plan this call answered with (dp search_dp.hpp runNotePlanFile): the
-    // file the call left, which is the ladder's or the gamble's choice and not necessarily the last
-    // search's. Only when the call wrote one -- a FAILED search or a --replay leaves an older file.
+
     if (rc >= 0 && dp::g_outcome.planWritten)
         for (size_t i = 0; i + 1 < args.size(); ++i)
             if (args[i] == "--out") {
@@ -173,8 +164,7 @@ void checkSubscribe(bool on) {
 }
 
 bool nextCheckpoint(SolveCheckpoint& out) {
-    // One lock for the call id, the judged count and the point: reset() changes all three under
-    // it, so reading them apart could pair an index from one call with a point from the next.
+
     std::lock_guard<std::mutex> g(dp::g_check.m);
     const size_t idx = dp::g_check.judged.load(std::memory_order_acquire);
     if (idx >= dp::g_check.points.size()) return false;
@@ -214,15 +204,14 @@ void runNoteSplice(const std::vector<std::pair<long long, int>>& edges, long lon
 }
 
 std::string coreVersion() {
-    // No version string exists in dp/ yet; the compile stamp of this TU is what identifies
-    // the core that is linked in, and it moves whenever dp/ is rebuilt
+
     return std::string("dp core built ") + __DATE__ + " " + __TIME__;
 }
 
 std::string defaultsProfile() {
     dp::resetInvocationState();
     const std::string list = dp::defaultsProfile();
-    uint64_t h = 1469598103934665603ULL;   // FNV-1a of the list, so two runs compare by one field
+    uint64_t h = 1469598103934665603ULL;
     for (char c : list) {
         h ^= (uint8_t)c;
         h *= 1099511628211ULL;
@@ -234,4 +223,4 @@ std::string defaultsProfile() {
     return "core=" + core + " fnv=" + fnv + " " + list;
 }
 
-}  // namespace dpcore
+}

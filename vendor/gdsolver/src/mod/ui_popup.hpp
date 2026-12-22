@@ -1,31 +1,5 @@
 #pragma once
-// The mod's own UI helpers, for builds on GD 2.209 where the ones Geode.dll provides cannot be used.
-//
-// Geode.dll is built against 2.2081 and its code is compiled with that game's addresses and vtable
-// numbers. Two things in it break when the game is 2.209 (measured by disassembling Geode.dll, not
-// by name):
-//   * a call through an address baked at 2.2081: geode::Popup's constructor goes through Geode's own
-//     FLAlertLayer::FLAlertLayer, which calls the game's constructor at the 2.2081 address -- in the
-//     middle of another function on 2.209 -- so a mod that creates a popup brings the game down;
-//   * a virtual call on a CCNode at a slot of 30 or more: 2.209 puts two virtuals (offsetPosition,
-//     applyScale) into CCNode's table, so every CCNode-derived slot above them moved by 16 bytes.
-//     Geode.dll's getContentSize lands on getAnchorPointInPoints, its setContentSize on
-//     getAnchorPoint, and so on. CCNode::addChildAtPosition, updateAnchoredPosition,
-//     getScaledContentWidth, geode::cocos::limitNodeWidth, CCNode::setLayout and NineSlice::create
-//     are all of that kind.
-// A function compiled into this mod goes through this mod's own bindings and the SDK's CCNode.h,
-// whose vtable carries the two extra slots, so it lands where it should. What follows is those
-// functions written out here for the members the mod uses. Where a Geode function is the source it
-// is read from the Geode.dll disassembly and the Geode SDK (https://github.com/geode-sdk/geode,
-// copyright the Geode contributors, Boost Software License, Version 1.0,
-// https://www.boost.org/LICENSE_1_0.txt): limitNodeWidth is
-// setScale(width/contentWidth > default ? default : max(min, width/contentWidth)), and the anchored
-// position is offset + anchor-fraction * the parent's content size.
-// Changes against Geode: no AnchorLayoutOptions are attached (nothing here has a layout), no
-// force-priority touch registration (CCTouchDispatcher::registerForcePrio is gone from 2.209's
-// libcocos2d), no close event, a plain title argument, a Scale9 background instead of NineSlice.
-//
-// On 2.2081 these are forwards to Geode's own members, so that build behaves exactly as before.
+
 #include <Geode/Geode.hpp>
 #include <Geode/ui/Layout.hpp>
 #if GEODE_COMP_GD_VERSION < 22090
@@ -38,13 +12,7 @@
 namespace gdsolver::ui {
 
 #if GEODE_COMP_GD_VERSION >= 22090
-// Where the touch handlers of the mod's popups sit. GD 2.209's CCTouchDispatcher clamps a handler registered while one of the game's own popups is up
-// (the level-complete screen is one: it holds a "force priority" of 2, which moves the base from -500 to -502) to that base, and the clamp stays when
-// the popup goes: leaving a level through the end screen's Menu button leaves the level page's handlers at -502 / -503 for good. A popup of the
-// mod registered at a fixed -500 then sits behind the game's own menus, which take the touches meant for it. The game's popups avoid this by
-// registering a force priority of their own, which lowers the base under everything registered before; the mod's popups take the other way out:
-// a priority far below anything the game's clamp can produce, and below every popup of the mod that is already up (a popup opened from another
-// one is the top one). A popup's own scroll window and bar sit just below it, so that a drag that starts in them is theirs.
+
 namespace popupprio {
 inline constexpr int kTop = -700;
 inline std::unordered_map<const cocos2d::CCNode*, int>& table() {
@@ -52,7 +20,7 @@ inline std::unordered_map<const cocos2d::CCNode*, int>& table() {
     return t;
 }
 inline int takeNext(const cocos2d::CCNode* popup) {
-    if (auto it = table().find(popup); it != table().end()) return it->second;   // registered again: where it was
+    if (auto it = table().find(popup); it != table().end()) return it->second;
     int lowest = kTop + 4;
     for (auto const& [n, p] : table()) lowest = std::min(lowest, p);
     const int mine = lowest - 4;
@@ -60,7 +28,7 @@ inline int takeNext(const cocos2d::CCNode* popup) {
     return mine;
 }
 inline void release(const cocos2d::CCNode* popup) { table().erase(popup); }
-// the priority of the popup this node is in (kTop when it is in none)
+
 inline int of(cocos2d::CCNode* node) {
     for (auto* n = node; n; n = n->getParent()) {
         auto it = table().find(n);
@@ -68,15 +36,8 @@ inline int of(cocos2d::CCNode* node) {
     }
     return kTop;
 }
-}  // namespace popupprio
+}
 
-// A window onto content taller than itself, clipped to its own rectangle and dragged with a finger: what geode::ScrollLayer is on 2.2081
-// (it is built on a game class Geode.dll reaches through baked addresses, so on 2.209 its constructor lands in the wrong function). The
-// content goes in m_contentLayer, which the caller gives its size; its origin is the bottom left corner and its children's y runs up from
-// there, as in Geode's. scrollToTop() puts the top of the content at the top of the window. Clipping is a GL scissor over the window's
-// rectangle in world space, the way Geode's does it, but through CCEGLView::sharedOpenGLView(): CCEGLView::get() is Geode.dll's own, which reads
-// the director's view field at 2.2081's offset (the first version of this class crashed there). Touches are taken at a priority above the
-// popup's (-500), so a drag that starts in the window is the window's; the mouse wheel is not wired up here.
 class ScrollLayer : public cocos2d::CCLayer {
 public:
     cocos2d::CCNode* m_contentLayer = nullptr;
@@ -89,7 +50,7 @@ public:
     }
 
     float maxScroll() const { return std::max(0.f, m_contentLayer->getContentSize().height - this->getContentSize().height); }
-    float scrollOffset() const { return m_scroll; }   // how far the content has moved up from its top-aligned place
+    float scrollOffset() const { return m_scroll; }
     void setScroll(float s) { m_scroll = std::clamp(s, 0.f, maxScroll()); place(); }
     void scrollBy(float dy) { setScroll(m_scroll + dy); }
     void scrollToTop() { setScroll(0.f); }
@@ -147,14 +108,12 @@ protected:
 
     void ccTouchMoved(cocos2d::CCTouch* touch, cocos2d::CCEvent*) override {
         const auto cur = touch->getLocation();
-        // a finger moving up moves the content up: the offset from the top grows
+
         scrollBy(this->convertToNodeSpace(cur).y - this->convertToNodeSpace(m_last).y);
         m_last = cur;
     }
 };
 
-// The bar beside a ScrollLayer: a track as tall as the window and a thumb as tall as the part of the content the window shows, which follows
-// the scroll every frame and can be dragged. It is centred on its position (as Geode's is), eight wide.
 class Scrollbar : public cocos2d::CCLayer {
 public:
     static Scrollbar* create(ScrollLayer* target) {
@@ -176,7 +135,7 @@ public:
     }
 
 protected:
-    ScrollLayer* m_target = nullptr;   // the window this belongs to; its parent keeps it alive
+    ScrollLayer* m_target = nullptr;
     cocos2d::CCLayerColor* m_track = nullptr;
     cocos2d::CCLayerColor* m_thumb = nullptr;
 
@@ -253,7 +212,6 @@ inline void addChildAtPosition(cocos2d::CCNode* parent, cocos2d::CCNode* child, 
     parent->addChild(child);
     updateAnchoredPosition(child, a, offset);
 }
-
 
 inline float scaledContentWidth(cocos2d::CCNode* node) { return node->getContentSize().width * node->getScaleX(); }
 inline float scaledContentHeight(cocos2d::CCNode* node) { return node->getContentSize().height * node->getScaleY(); }
@@ -339,7 +297,7 @@ protected:
     }
 };
 
-#else  // 2.2081: Geode's own
+#else
 
 inline void updateAnchoredPosition(cocos2d::CCNode* node, geode::Anchor a, cocos2d::CCPoint const& offset) {
     node->updateAnchoredPosition(a, offset);
@@ -359,4 +317,4 @@ inline void limitNodeWidth(cocos2d::CCNode* node, float width, float defaultScal
 
 #endif
 
-}  // namespace gdsolver::ui
+}

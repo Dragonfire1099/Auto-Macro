@@ -1,9 +1,5 @@
 #pragma once
-// FlatSet<T>: a set of T kept as a sorted vector, for the shadow's per-step uid sets (selfshadow.hpp gate / ever / usedRings, buttons.hpp
-// RingTouches::now, and the Ctx pointers and per-pass sets that meet them). A std::set allocates a node per element and its head on
-// construction, and those sets are emptied and filled again for every stepped child (shadow_state.hpp slUnpack): about 2-3% of a
-// 1-thread step in allocations (gd-05 11-13, lv11). The vector keeps its storage across clear().
-// Iteration is in ascending order, as std::set's, so every loop over one visits the same elements in the same order.
+
 #include <algorithm>
 #include <cstddef>
 #include <utility>
@@ -50,4 +46,4 @@ public:
     bool operator!=(const FlatSet& o) const { return v_ != o.v_; }
 };
 
-}  // namespace dp
+}

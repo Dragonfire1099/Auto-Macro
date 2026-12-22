@@ -1,15 +1,5 @@
 #pragma once
-// cfg `profsample=1` (off by default): where the main thread spends a session, by module.
-//
-// A second thread wakes about once a millisecond, suspends the main thread, reads its instruction
-// pointer and resumes it. At the session's end the samples are attributed to the module they fell
-// in (this mod, Geode, the game, cocos2d, the system) and the counts are printed; every sample is
-// also written to prof_samples.tsv (address, module, module base, tick) so the addresses inside a
-// module can be resolved offline against its PDB.
-//
-// Only the leaf is read: a GD function the mod calls is counted as GD. Nothing is allocated or
-// locked while the main thread is suspended -- the buffer is reserved up front -- because the
-// main thread may be holding the heap lock at the moment it is stopped.
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -30,7 +20,7 @@ namespace p1::profsample {
 
 #ifdef GEODE_IS_WINDOWS
 struct Sample { unsigned long long ip; long long tick; };
-constexpr size_t kMax = 1u << 20;   // ~17 minutes at 1 kHz
+constexpr size_t kMax = 1u << 20;
 inline std::vector<Sample> g_buf;
 inline std::atomic<size_t> g_n{0};
 inline std::atomic<bool> g_run{false};
@@ -99,9 +89,7 @@ inline void stopAndReport(const char* why) {
     const size_t n = g_n.load();
     std::map<std::string, long long> byMod;
     std::map<unsigned long long, std::pair<std::string, unsigned long long>> cache;
-    // One file per session of the process, and per process (a solve that clears is followed by the solution's own
-    // replay in a second process of the same worker, and the second used to overwrite the first):
-    // prof_samples_<pid>.tsv, prof_samples_<pid>_1.tsv, ...
+
     static int s_reports = 0;
     const std::string tsv = std::string(DATA_DIR) + "/prof_samples_" + std::to_string(GetCurrentProcessId())
         + (s_reports ? "_" + std::to_string(s_reports) : std::string()) + ".tsv";
@@ -138,7 +126,6 @@ inline void stopAndReport(const char* why) {
     g_buf.shrink_to_fit();
 }
 
-// Called once a frame from the update hook, on the main thread.
 inline void frame(bool active) {
     if (!itermap::g_profSample) return;
     if (active && !g_run) start();
@@ -149,4 +136,4 @@ inline void frame(bool) {}
 inline void stopAndReport(const char*) {}
 #endif
 
-}  // namespace p1::profsample
+}

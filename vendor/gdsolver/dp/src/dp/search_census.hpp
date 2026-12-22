@@ -11,75 +11,25 @@
 
 namespace dp {
 
-// --searchcensus N: what the search spends its layers on, every N-th layer. Print only --
-// nothing here is read back by the search, so the plan is the same with the flag on or off.
-//
-// Two questions, both counted rather than timed (a count does not depend on what else the
-// machine is running):
-//   1. which parts of the dedupe key divide the frontier. For each group of key terms, the
-//      pre-cap layer is keyed again with that group put back to its resting value; the cells
-//      that disappear are the cells that group alone was keeping apart.
-//   2. what the alive cap keeps. On a layer the cap cuts, the (y, vy) bins the whole layer
-//      covers against the bins the kept states cover, and against what a stride over the same
-//      class sorted by (y, vy) would have kept.
 inline int g_searchCensus = 0;
 
-// --censuslayers PATH: one row per layer of every search call, appended to PATH as tab-separated text
-// (a "# call N layers=L" line first, then t, cap (0 = no cap on the layer), pre-cap and post-cap state
-// counts, born, died, the largest x among the pre-cap states, and the pre-cap then post-cap counts by
-// mode: cube ship ball ufo wave robot spider swing dual). Lighter than --searchcensus (none of the
-// sampled key work) and independent of it. Print only: nothing is read back by the search.
 inline bool g_censusLayersOn = false;
 inline std::string g_censusLayersPath;
 
-// --twinskip (ON by default; --no-twinskip turns it off): a parent whose pressed child provably
-// comes out as a TWIN of its released one --
-// same dedupe key, same vy, same fate, same touch mask -- is not stepped twice. The released
-// child is copied into the pressed slot instead (cli.hpp stepKid). A twin can never be accepted
-// by the dedupe (emit() replaces a representative only on a vy strictly beyond it, and the twin's
-// sibling sits in the same cell with the same vy), so the plan, the born/died counts and the
-// band rows are the same as with both children stepped.
-// --twinaudit: make the same prediction, step both children anyway, and count every predicted
-// pair that did NOT come out a twin. Zero over the corpus is the licence for --twinskip.
-// On since 2026-09-25: --twinaudit found no mispredicted pair over the 22 official levels, 7
-// customs and 176 loop calls rebuilt from divdb kits; plan, trace and band were byte-identical
-// with it on and off, and a lv22 cold arm printed the same [fp] lines as its control.
-// (The --twinskip switch is gone since the 0.4.0 clean-up; --twinaudit stays.)
 inline bool g_twinAudit = false;
 
-// Input quantisation (off at 0/1; a search restriction, not physics -- holding and letting go
-// stay free, only how soon the button may change again is limited):
-//   --minpulse K   after the button changes, it keeps its new level for at least K ticks
-//                  (State::edgeAge), so no press or release shorter than K ticks is planned.
-//   --inputgrid K  the button may change only on a tick t with t % K == 0.
-// Where the rule forbids the one child an existing prune would have kept (an airborne cube whose
-// press is moot and whose release is locked), the held child is kept instead: a parent is never
-// left with no child by the rule.
 inline int g_minPulse = 0;
 inline int g_inputGrid = 0;
-// --gridgroundpress (off; design v4 S2): the grid (--inputgrid / --gridmap) does not lock the button of a GROUNDED state, nor of a cube with a landing within reach (search_dp.hpp landingNear, the air press
-// child --airpress keeps): the press on the landing tick is a GD jump too. The grid is a search restriction (fewer children), and the census (notes p9_refwatch_census) found it drops the child such a jump needs:
-// the layo plan of lv11 jumps at t=1075 (from the ground) and t=2101 (on the landing tick), lv22's at t=261, odd ticks under --inputgrid 2, and a rung that keeps the grid has no lineage with that jump.
+
 inline bool g_gridGroundPress = false;
-// --gridgroundpresscube (in the default bundle since 2026-11-13, kDefaultBundle; --no-gridgroundpresscube is the off arm; implies --gridgroundpress): the grounded unlock only for a CUBE (mode 0). The cold of --gridgroundpress (gd-05, 11-13) made lv19 worse (4 -> 11 iterations, new deaths at 11354 / 12233 / 12254 /
-// 12272 / 14865, all in robot sections where the model dies on the same tick as GD): a robot stands on the ground for hundreds of ticks and every one of them then takes a press child, which a cube's brief ground
-// contact does not; the layers grow and the cap drops lineages. The jumps the census needed (lv11 t=1075 and 2101, lv22 t=261) are cube jumps.
+
 inline bool g_gridGroundPressCube = false;
-// --gridringpress (off): the grid does not lock the button of a state whose next ticks' arc meets a ring (an orb): a press on a ring is a GD jump on whichever tick the body touches it, and
-// --inputgrid 2 can make it on even ticks only. Two custom levels (t10413 and t3570): the user's route presses the ring on an odd tick, every even-tick press leads to a state that dies 600 ticks later.
+
 inline bool g_gridRingPress = false;
-inline std::atomic<long long> g_gridRingFreed{0};   // --gridringpress: children stepped on a tick the grid would have locked, freed by a ring in reach (printed on the capladder line)
-//   --wavepulse K  --minpulse for the WAVE only (State::mode 4 at the tick the button would change): a wave
-//                  that has just pressed or let go keeps that level for at least K ticks. The user's
-//                  wave-behaviour option (Avoid glitches, third choice): a hand cannot toggle every 1-3
-//                  ticks, which is what the search plans when nothing asks it not to. Off at 0/1; a
-//                  search restriction like --minpulse, not physics.
+inline std::atomic<long long> g_gridRingFreed{0};
+
 inline int g_wavePulse = 0;
-// --gridmap x0:k0,x1:k1,...: the input grid as a step function of the frontier's leading x (the
-// previous layer's, as --capmap reads it). From x_i on the grid is k_i, where 0 means
-// --inputgrid's value and 1 means none; before the first entry it is --inputgrid. Empty =
-// --inputgrid everywhere. --capladder writes it so that the stretches it raises the cap over
-// are searched at full timing precision (see cliMain).
+
 inline std::vector<std::pair<double, int>> g_gridMap;
 inline int gridAtX(double x) {
     int k = g_inputGrid;
@@ -105,8 +55,7 @@ struct TwinStats {
                     (unsigned long long)a.trig.word(0), fb, (unsigned long long)kb, (double)b.vy,
                     (double)b.y, (unsigned long long)b.trig.word(0));
     }
-    // The skip count only under --searchcensus: --twinskip is meant to leave the output as it
-    // was, stdout included.
+
     void print() const {
         if (g_twinAudit)
             std::printf("twinaudit: predicted=%lld violations=%lld (cube=%lld ball=%lld robot=%lld "
@@ -121,9 +70,9 @@ struct TwinStats {
 struct CensusField {
     const char* name;
     void (*canon)(State&);
-    bool core;   // part of the "everything but the physics core" key
-    int slMask = -1;   // >= 0: the key is taken with only these parts of the shadow bits (shadow_lite.hpp g_slKeyMask)
-    int slBytes = -1;  // >= 0: ...and with only these bytes of the press part (g_slPressBytes)
+    bool core;
+    int slMask = -1;
+    int slBytes = -1;
 };
 
 inline const CensusField kCensusFields[] = {
@@ -150,13 +99,13 @@ inline const CensusField kCensusFields[] = {
     {"coins", [](State& s) { s.coins = 0; s.items = 0; s.taps = 0; s.tapsX[0] = s.tapsX[1] = s.tapsX[2] = 0; }, true},
     {"latch", [](State& s) { s.portalLatch = GravLatch{}; s.portalLatch2 = GravLatch{}; }, true},
     {"fireB", [](State& s) { for (auto& f : s.fireB) f = 0; }, true},
-    // --shadowstep: the shadow bits of the key (shadow_lite.hpp slKeyBits), all together and one part at a time
+
     {"slall", [](State& s) { s.slRef = 0; s.slRef2 = 0; }, true},
     {"slpress", [](State&) {}, false, 0xF & ~1},
     {"slhold", [](State&) {}, false, 0xF & ~2},
     {"sllast", [](State&) {}, false, 0xF & ~4},
     {"sldash", [](State&) {}, false, 0xF & ~8},
-    // the press part one byte at a time (+0x98d H, +0x98e S, +0x98f Hp, +0x990 Rp, +0x991 Hm, +0x992 Sm, +0x993 slot A)
+
     {"sl:H", [](State&) {}, false, -1, 0x7F & ~1},
     {"sl:S", [](State&) {}, false, -1, 0x7F & ~2},
     {"sl:Hp", [](State&) {}, false, -1, 0x7F & ~4},
@@ -168,13 +117,13 @@ inline const CensusField kCensusFields[] = {
     {"sl:HpRp", [](State&) {}, false, -1, 0x7F & ~12},
     {"sl:HmSmA", [](State&) {}, false, -1, 0x7F & ~(16 | 32 | 64)},
     {"sl:Hp+Rp+Hm+Sm+A", [](State&) {}, false, -1, 0x7F & ~(4 | 8 | 16 | 32 | 64)},
-    // the quantisation of y / vy, coarser by 4x / 4x (a census of what a coarser bin would merge, not a rule)
+
     {"y4", [](State& s) { s.y = std::floor(s.y / 2.0f) * 2.0f; s.y2 = std::floor(s.y2 / 2.0f) * 2.0f; }, false},
     {"vy4", [](State& s) { s.vy = std::floor(s.vy / 0.4f) * 0.4f; s.vy2 = std::floor(s.vy2 / 0.4f) * 0.4f; }, false},
-    // the old model's press terms together (held / action / ringHold / pressSpent / rHover / dashing): what the shadow bits make redundant, read with slall
+
     {"oldpress", [](State& s) { s.held = 0; s.action = 0; s.ringHold = 0; s.pressSpent = 0; s.rHover = 0; s.dashing = 0; s.dashing2 = 0; s.jumpBuf = 0; }, false},
     {"oldpress+sl", [](State& s) { s.held = 0; s.action = 0; s.ringHold = 0; s.pressSpent = 0; s.rHover = 0; s.dashing = 0; s.dashing2 = 0; s.jumpBuf = 0; s.slRef = 0; s.slRef2 = 0; }, false},
-    // single old terms
+
     {"slopeT", [](State& s) { s.slopeT = 0; s.slopeT2 = 0; s.rideLanded = 0; s.rideLanded2 = 0; s.slopeUid0 = 0; s.slopeUidNow = 0; }, false},
     {"taps", [](State& s) { s.taps = 0; s.tapsX[0] = s.tapsX[1] = s.tapsX[2] = 0; }, false},
     {"seatT", [](State& s) { s.seatT = 0; }, false},
@@ -184,31 +133,27 @@ inline const CensusField kCensusFields[] = {
 constexpr int kCensusN = (int)(sizeof(kCensusFields) / sizeof(kCensusFields[0]));
 
 struct SearchCensus {
-    // every layer
+
     long long layers = 0, kids = 0, died = 0, preCap = 0, postCap = 0;
     long long capLayers = 0, quietCapLayers = 0, quietCapDropped = 0, capDropped = 0;
-    long long byMode[9] = {};   // post-cap states (= next layer's parents) by mode; [8] = dual
-    // sampled layers
+    long long byMode[9] = {};
+
     long long sampled = 0, cells = 0, core = 0;
     long long without[kCensusN] = {};
-    // ...per mode ([8] = any dual): cells, and cells without the x phase / vy / non-core terms
+
     long long mCells[9] = {}, mNoX[9] = {}, mNoVy[9] = {}, mCore[9] = {};
     long long mWithout[9][kCensusN] = {};
-    // Sibling census, every layer: for each parent that expanded both inputs, by the parent's mode
-    // ([8] = dual) and grounded (0/1): [0] both died, [1] one died, [2] same dedupe cell,
-    // [3] cells differ only in ringHold/pressSpent, [4] ...only in held/action, [5] otherwise.
-    long long sib[9][2][7] = {};   // [6]: the cells differ only in the shadow bits
-    long long single[9][2] = {};   // parents that expanded only one input (by the same split)
-    long long twin[9][2] = {};     // same cell AND bit-equal y, vy, x, y2, vy2, rot
-    // cap coverage, sampled cap layers: [0] 2 px x 0.5 vy bins, [1] 8 px x 2.0
+
+    long long sib[9][2][7] = {};
+    long long single[9][2] = {};
+    long long twin[9][2] = {};
+
     long long covLayers = 0, covPre[2] = {}, covKept[2] = {}, covAlt[2] = {};
-    // sampled layers: the y / vy bins of the key. cells that have an adjacent-bin sibling with the rest of the key equal (boundary splits); states whose key equals another's while their primary terms
-    // (yq, vq, xq, mini, flip, mode, dual, the pair's bins) differ (a collision of the xor-fold, counted by content); a two-stage key's estimate: the first stage = the rest of the key
-    // (y and vy put to 0), the second = the continuous pair covered by boxes m x the current bin (greedy centres).
+
     long long bndCells = 0, bndWithNbr = 0, collStates = 0, collBad = 0, stage1 = 0;
-    long long est[3] = {}, estCells = 0;   // m = 1, 2, 4
+    long long est[3] = {}, estCells = 0;
     long long estByMode[9][3] = {}, estCellsByMode[9] = {};
-    // --censuslayers: one row per layer. preM / postM by mode ([8] = dual, counted as well as its mode).
+
     struct LayerRow {
         long long t = 0, born = 0, died = 0;
         size_t cap = 0, pre = 0, post = 0;
@@ -223,8 +168,7 @@ struct SearchCensus {
         h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
         return h;
     }
-    // The speed group (cli.hpp GKey): the dedupe runs per group, so a key only means
-    // something next to the group it was taken in.
+
     static uint64_t groupOf(const State& s, float curDx) {
         uint64_t h = 0;
         float d = (s.dx > 0.f) ? s.dx : curDx;
@@ -299,7 +243,7 @@ struct SearchCensus {
             cor.insert(kc);
             mc[m].insert(kc);
         }
-        {   // boundary splits, collisions and the two-stage estimate (see the members)
+        {
             struct CellYV { int yq, vq; float y, vy; int m; };
             std::unordered_map<uint64_t, std::vector<CellYV>> rest;
             std::unordered_map<uint64_t, std::array<int64_t, 9>> prim;
@@ -316,7 +260,7 @@ struct SearchCensus {
                     s.dual ? (int64_t)std::lround(s.vy2 * (s.freeHalf ? vs * g_dualFreeQ : vs)) : 0};
                 ++collStates;
                 auto pit = prim.find(kf);
-                if (pit != prim.end()) { if (pit->second != tup) ++collBad; continue; }   // a later state of a cell: its content must be the cell's
+                if (pit != prim.end()) { if (pit->second != tup) ++collBad; continue; }
                 prim.emplace(kf, tup);
                 State d = s;
                 d.y = d.vy = d.y2 = d.vy2 = 0.f;
@@ -368,8 +312,6 @@ struct SearchCensus {
         }
     }
 
-    // One parent's two children (cli.hpp stepKid slots 2i / 2i+1). a/b: 0 not expanded,
-    // 1 dead, 2 alive (kidFlag).
     void siblings(const State& parent, int fa, int fb, const State& ca, const State& cb,
                   uint64_t ka, uint64_t kb, long long t) {
         const int m = parent.dual ? 8 : (parent.mode < 8 ? parent.mode : 0);
@@ -383,13 +325,12 @@ struct SearchCensus {
         else if (fa == 1 || fb == 1) c = 1;
         else if (ka == kb) {
             c = 2;
-            // ...and of those, the ones whose continuous state came out bit-equal: the second
-            // step bought nothing at all.
+
             if (ca.y == cb.y && ca.vy == cb.vy && ca.xAbs == cb.xAbs && ca.y2 == cb.y2
                 && ca.vy2 == cb.vy2 && ca.rot == cb.rot)
                 ++twin[m][g];
         }
-        else if (State xs = ca, ys = cb; (xs.slRef = ys.slRef = 0, xs.slRef2 = ys.slRef2 = 0, keyOf(xs, t) == keyOf(ys, t))) c = 6;   // --shadowstep: apart only by what the shadow's buttons wrote
+        else if (State xs = ca, ys = cb; (xs.slRef = ys.slRef = 0, xs.slRef2 = ys.slRef2 = 0, keyOf(xs, t) == keyOf(ys, t))) c = 6;
         else {
             State x = ca, y = cb;
             x.ringHold = y.ringHold = 0;
@@ -421,7 +362,6 @@ struct SearchCensus {
         }
     }
 
-    // --censuslayers: append the call's rows to the file (print only).
     void writeRows() const {
         if (!g_censusLayersOn || g_censusLayersPath.empty()) return;
         static int call = 0;
@@ -493,7 +433,7 @@ struct SearchCensus {
                             mNoX[m] ? (double)mCells[m] / (double)mNoX[m] : 0.0, mNoVy[m],
                             mNoVy[m] ? (double)mCells[m] / (double)mNoVy[m] : 0.0, mCore[m],
                             mCore[m] ? (double)mCells[m] / (double)mCore[m] : 0.0);
-        // mode x term: the share of that mode's cells each term alone keeps apart (%)
+
         for (int m = 0; m < 9; ++m) {
             if (!mCells[m]) continue;
             std::printf("searchcensus: split %-6s", kModeName[m]);
@@ -532,4 +472,4 @@ struct SearchCensus {
     }
 };
 
-}  // namespace dp
+}

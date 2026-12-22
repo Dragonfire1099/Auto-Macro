@@ -45,8 +45,7 @@ inline Result<> save(GJGameLevel* level, const std::vector<InputCmd>& inputs, in
 
     auto dir = Mod::get()->getSaveDir() / "macros";
 #ifdef GEODE_IS_WINDOWS
-    // Eclipse Menu reads .gdr replays from this sibling mod's folder. Derive the shared
-    // Geode mods directory from our own save dir so the current Windows user is respected.
+
     const auto modSaveDir = Mod::get()->getSaveDir();
     const auto modsDir = modSaveDir.parent();
     if (!modsDir) return Err("Could not locate Geode's mods folder");
@@ -63,4 +62,4 @@ inline Result<> save(GJGameLevel* level, const std::vector<InputCmd>& inputs, in
     return Ok();
 }
 
-} // namespace p1::macroexport
+}

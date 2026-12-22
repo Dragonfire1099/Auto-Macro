@@ -1,24 +1,15 @@
-// GJBaseGameLayer's area effects: where GD's own random numbers can put an object an Area Move
-// pushes (solver/areaenv.hpp). Every hook here only watches -- each calls the original with the
-// arguments it was given, before or after looking.
+
 #include "mod/playlayer_helpers.hpp"
 
 using namespace p1;
 
 namespace {
 
-// Only while a session records moving geometry: the box goes into that recording and nowhere else.
-// Not inside a section search: its steps revisit one frame again and again (a player-snapshot
-// restore does not re-stamp the objects), so every revisit read as a second varying action on the
-// same object in the same frame. Measured (4002, dpsecauto): compound=1692 and the cold run's check
-// called the level NOT CLEAN, on a route whose own flights never ran an Area Move at all.
 bool envActive() {
     return g_cfg.areaEnv && grouptrace::g_on && g_started && !g_sessionOver
            && !secsolve::g_active;
 }
 
-// Area Rotate / Area Scale draw from the same table (their variances), and nothing here bounds
-// them -- so they are counted, and the session line says how many ran.
 bool rotScaleVaries(EnterEffectInstance* inst) {
     using namespace areaenv;
     return fld<float>(inst, kLenV) != 0.f || fld<float>(inst, kOffV) != 0.f
@@ -27,9 +18,7 @@ bool rotScaleVaries(EnterEffectInstance* inst) {
 }
 
 #ifdef GEODE_IS_WINDOWS
-// cfg areadump=1: one row per processAreaMoveGroupAction call -- the centre point GD hands it (`position`: the player's place plus the action's offset, or a point of the screen), both
-// players' places and the camera at that moment, the instance's numbers as the call reads them, and the first object's place as the area code reads it (the virtual getAreaObjectValue calls)
-// beside its m_positionX. The reader that checks the shadow's centre against the game's instead of inferring it. Observation only.
+
 void areaDumpRow(GJBaseGameLayer* l, cocos2d::CCArray* objects, EnterEffectInstance* inst, cocos2d::CCPoint position, int outerMin, int outerMax, int middleMin, int middleMax,
                  int startIndex, bool targetGroups, bool reset) {
     static std::ofstream f;
@@ -63,8 +52,6 @@ void areaDumpRow(GJBaseGameLayer* l, cocos2d::CCArray* objects, EnterEffectInsta
     }
     f.flush();
 
-    // a call that works on parents (targetGroups): who each parent carries along -- the dictionary GD looks the children up in (instance +0xc0 + 1 of the layer's array, keyed by the parent's
-    // m_uniqueID), once per (trigger, parent): areakids.csv = trig, parent uid, parent x, parent y, child count, child uids
     if (targetGroups && objects) {
         static std::ofstream g;
         static std::set<std::pair<int, int>> seen;
@@ -98,7 +85,7 @@ void areaDumpRow(GJBaseGameLayer* l, cocos2d::CCArray* objects, EnterEffectInsta
 #endif
 
 #ifdef GEODE_IS_WINDOWS
-// ---- cfg follow=1 / areaorder=1 / areavar=1 (observation only: plain member reads, no getObjectRect / tryGetObject, nothing the game could notice) --------------------------------------------------
+
 std::ofstream& levelFile(std::ofstream& f, int& sLevel, const char* stem, const char* ext, const char* header) {
     const int level = suite::active() ? suite::current() : 0;
     if (!f.is_open() || level != sLevel) {
@@ -109,12 +96,7 @@ std::ofstream& levelFile(std::ofstream& f, int& sLevel, const char* stem, const 
     }
     return f;
 }
-// follow.csv: after each GJBaseGameLayer::processFollowActions, a row for each Follow node (a CCMoveCNode*, the vector at +0x7b0 / +0x7b8 of GJEffectManager in 22091, which the pinned bindings do not name: read
-// raw -- decompile 0x339100) whose (dx, dy) differs from the last row written for its slot, and for a slot's first non-zero reading. The fields are the ones the function reads and writes (all raw, 22091):
-// dx, dy = the node's +0x38 / +0x40 (the leader's movement since the node's last frame, times the factors), xmod, ymod = +0x80 / +0x88, centre = the int at +0x74, flag = the byte at +0x78 (the function takes the
-// branch on it), cmd = the GroupCommandObject2* at +0xc8 (its m_triggerUniqueID / m_targetGroupID as the bindings name them -- unchecked against the 22091 layout). leader = the object the function takes as the
-// leader of `centre` (the group's registered parent, else its only member: the same rule as trigext's `ctr`; -1 none); lx, ly = its +0x3b8 / +0x3c0 (doubles), lpx, lpy = its +0x4d0 / +0x4d4 (floats, the
-// position the function subtracts), lframe = its +0x4dc (against the layer's counter at +0x3e0 = param_1[0x7c]).
+
 #if GEODE_COMP_GD_VERSION >= 22091
 void followRows(GJBaseGameLayer* l) {
     static std::ofstream f;
@@ -130,7 +112,7 @@ void followRows(GJBaseGameLayer* l) {
     const char* const* b = *reinterpret_cast<const char* const* const*>(eb + gdoff::kEffMgrFollowNodes);
     const char* const* e = *reinterpret_cast<const char* const* const*>(eb + gdoff::kEffMgrFollowNodes + 8);
     if (!b || e < b || (size_t)(e - b) > 100000) return;
-    auto mainObj = [&](int g) -> GameObject* {   // the registered parent first, else the group's only member (trigext's `ctr`)
+    auto mainObj = [&](int g) -> GameObject* {
         if (g <= 0) return nullptr;
         if (l->m_parentGroupsDict)
             if (auto* pa = static_cast<cocos2d::CCArray*>(l->m_parentGroupsDict->objectForKey(g)); pa && pa->count() > 0) return static_cast<GameObject*>(pa->objectAtIndex(0));
@@ -159,11 +141,9 @@ void followRows(GJBaseGameLayer* l) {
     f.flush();
 }
 #else
-void followRows(GJBaseGameLayer*) {}   // (the offsets are 22091's: gd_offsets.hpp)
+void followRows(GJBaseGameLayer*) {}
 #endif
 
-// areavar.txt: the layer's variance table and the objects' indices, once at the first Area effect of an attempt (the section headed `# attempt N tick T`): `table index value` for the non-zero entries,
-// `object uid index` for the objects whose m_varianceIndex is non-zero.
 void areaVarSection(GJBaseGameLayer* l) {
     static std::ofstream f;
     static int s_level = -1, s_attempt = -1;
@@ -180,8 +160,6 @@ void areaVarSection(GJBaseGameLayer* l) {
     f.flush();
 }
 
-// areaorder.txt: `attempt tick type uid uid ...` -- the unique ids of the effect vector's m_gameObject in walk order, after the call (the call sorts the vector), written when the sequence differs from the
-// last one written for that vector. A stride check: an element whose object is not an Area trigger (3006..3010) is written as -1 and the row is marked with `!`.
 void areaOrderRow(std::vector<EnterEffectInstance>* effects, GJAreaActionType type) {
     static std::ofstream f;
     static int s_level = -1;
@@ -207,8 +185,7 @@ void areaOrderRow(std::vector<EnterEffectInstance>* effects, GJAreaActionType ty
 }
 #endif
 #ifndef GEODE_IS_WINDOWS
-// Android: an Area Move whose displacement can vary, which this platform counts instead of
-// enveloping (see processAreaMoveGroupAction below).
+
 bool moveVaries(EnterEffectInstance* inst) {
     using namespace areaenv;
     return fld<float>(inst, kLenV) != 0.f || fld<float>(inst, kOffV) != 0.f
@@ -218,7 +195,7 @@ bool moveVaries(EnterEffectInstance* inst) {
 }
 #endif
 
-}  // namespace
+}
 
 class $modify(AreaEnvLayer, GJBaseGameLayer) {
     GDSOLVER_HOOK_GUARD()
@@ -246,7 +223,6 @@ class $modify(AreaEnvLayer, GJBaseGameLayer) {
         }
     }
 
-    // cfg follow=1 / areaorder=1 / areavar=1 (above): the originals run first (areavar: the table as the call is about to read it), the hooks only read.
     void processFollowActions() {
         GJBaseGameLayer::processFollowActions();
         if (g_cfg.follow && g_started && !g_sessionOver && !secsolve::g_active) followRows(this);
@@ -258,8 +234,6 @@ class $modify(AreaEnvLayer, GJBaseGameLayer) {
         if (on && g_cfg.areaOrder) areaOrderRow(effects, type);
     }
 
-    // processAreaMoveGroupAction resets each object it is about to process (GD's filter already
-    // passed) and reads it straight after -- this is that moment, in that order.
     bool resetAreaObjectValues(GameObject* object, bool update) {
         const bool r = GJBaseGameLayer::resetAreaObjectValues(object, update);
         if (areaenv::g_act.on && areaenv::g_act.l == this && areaenv::g_inMove == 0 && object)
@@ -268,16 +242,14 @@ class $modify(AreaEnvLayer, GJBaseGameLayer) {
     }
 
     void moveAreaObject(GameObject* object, float dx, float dy) {
-        ++areaenv::g_inMove;   // it resets its target itself; that is not a new object
+        ++areaenv::g_inMove;
         GJBaseGameLayer::moveAreaObject(object, dx, dy);
         --areaenv::g_inMove;
         if (areaenv::g_act.on && areaenv::g_act.l == this && object)
             areaenv::onMove(object, dx, dy);
     }
 #else
-    // Android inlines resetAreaObjectValues and moveAreaObject into this function, so the two
-    // per-object moments the envelope is built and checked at cannot be hooked. A varying Area
-    // Move is counted instead, the way Area Rotate / Scale are on every platform.
+
     void processAreaMoveGroupAction(cocos2d::CCArray* objects, EnterEffectInstance* instance,
                                     cocos2d::CCPoint position, int outerMin, int outerMax,
                                     int middleMin, int middleMax, int startIndex,

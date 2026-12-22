@@ -1,30 +1,20 @@
 #pragma once
-// Detection of missed speed portals (cfg speedgate).
+
 #include "mod/stallwatch.hpp"
 
 namespace p1 {
 
-// ---- Detection of missed speed portals (cfg `speedgate`) ----
-// A "solution that clears but differs from the chart" (e.g. passing under a slow-down portal)
-// still clears, so looking only at the reached x cannot notice it. Detection is always on
-// (report only, no side effects). With `speedgate=1` it becomes a gate that kills attempts that
-// missed one
 namespace speedgate {
 
-inline bool g_gate = false;   // cfg `speedgate=1`: kill attempts that missed a portal
+inline bool g_gate = false;
 inline bool g_built = false;
-inline int  g_missed = 0;     // session total (for reporting)
+inline int  g_missed = 0;
 
-// The test is made only after passing the portal's x by this distance (the speed changes
-// 30-47px before portal.x — the player's hitbox). With two portals close together this reads
-// the later value, but it is enough to judge the nature
 constexpr float EVAL_MARGIN = 60.f;
 
 struct Portal { float x, y, speed; bool resolved, taken; };
 inline std::vector<Portal> g_list;
 
-// Speed-portal object ID -> m_playerSpeed (200/201/202/203 confirmed by measurement, only 1334
-// (fastest) unverified)
 inline float speedForId(int id) {
     switch (id) {
         case 200:  return 0.7f;
@@ -60,7 +50,6 @@ inline void build(GJBaseGameLayer* l) {
     }
 }
 
-// Return value true = this attempt missed a portal (killed when the gate is enabled)
 inline bool check(PlayerObject* p, long long tick) {
     if (!g_built || g_list.empty() || !p || p->m_isDead) return false;
     float px = p->getPositionX();
@@ -86,9 +75,6 @@ inline bool check(PlayerObject* p, long long tick) {
     return missed;
 }
 
-} // namespace speedgate
+}
 
-// Session management for the play menu. A path that fully resets the session
-// state and starts manually, so the UI can start any number of times
-
-}  // namespace p1
+}

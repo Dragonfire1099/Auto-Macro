@@ -1,13 +1,11 @@
 #pragma once
-// cmd.txt / hud.txt polling (pause, resume, step, rerun).
+
 #include "mod/postmortem.hpp"
 
 namespace p1 {
 
 inline void pollCommandFileImpl(const std::string& cmd);
 
-// Receive DP-mode progress from the driver (data/hud.txt, read at ~5Hz).
-// Format: "iter=<n> verified=<x> anchort=<t> anchorx=<x> phase=<text>"
 inline void pollHudFile() {
     auto path = std::string(DATA_DIR) + "/hud.txt";
     std::error_code ec;
@@ -30,7 +28,7 @@ inline void pollHudFile() {
     g_hudVerifiedX = (float)vx;
     g_hudAnchorT = (long long)at;
     g_hudAnchorX = (float)ax;
-    // fixups=n/cap (placed before phase= — phase reads to the end of the line)
+
     auto q = line.find("fixups=");
     if (q != std::string::npos) {
         g_hudFixups = std::atoi(line.c_str() + q + 7);
@@ -43,7 +41,7 @@ inline void pollHudFile() {
 
 inline void pollCommandFile() {
     static int s_counter = 0;
-    if (++s_counter % 30 != 0) return; // automation channel: ~5Hz is enough
+    if (++s_counter % 30 != 0) return;
     if (g_serveMode) pollHudFile();
     auto path = std::string(DATA_DIR) + "/cmd.txt";
     std::error_code ec;
@@ -56,8 +54,6 @@ inline void pollCommandFile() {
     pollCommandFileImpl(cmd);
 }
 
-
-// Interval of the heap check (in attempts). 0=disabled. The implementation is postmortem::heapOk()
 inline long long g_heapCheckEvery = 0;
 
-}  // namespace p1
+}

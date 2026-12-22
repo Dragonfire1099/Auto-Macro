@@ -11,7 +11,6 @@ ROOT = Path(__file__).resolve().parent.parent
 MOD = ROOT / "src" / "mod" / "level_warnings.hpp"
 DP = ROOT / "dp" / "src" / "dp" / "triggers.hpp"
 
-
 def ids(path, pattern):
     text = path.read_text(encoding="utf-8")
     m = re.search(pattern, text, re.S)
@@ -19,7 +18,6 @@ def ids(path, pattern):
         raise SystemExit(f"{path}: table not found")
     body = re.sub(r"//[^\n]*", "", m.group(1))
     return [int(x) for x in re.findall(r"\d+", body)]
-
 
 mod = ids(MOD, r"kLookOnly\[\]\s*=\s*\{(.*?)\};")
 dp = ids(DP, r"kLook\[\]\s*=\s*\{(.*?)\};")

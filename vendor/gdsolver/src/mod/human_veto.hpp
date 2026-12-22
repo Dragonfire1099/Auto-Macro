@@ -1,11 +1,5 @@
 #pragma once
-// The boxes a person puts down for the search to keep out of (cfg `humanveto`): one line each in a text file, the same box
-// dp's --deadband takes -- a place in the world, no direction and no time. The solver loop reads the file before every call
-// (repair.hpp loadHumanVeto); the replay panel draws the boxes and writes the file when a box is put down or taken away.
-// Nothing here is recorded anywhere else, and nothing reads the game.
-//
-// A line: `x0,x1[,mode[,y0,y1]]` -- 2 to 5 numbers, x0 <= x1 (and y0 <= y1 when given); `#` starts a comment line. mode -1 (the
-// default) kills in every mode, >= 0 kills in any mode but that one, <= -2 only in mode -2 - m (search_dp.hpp, "deadband").
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -18,19 +12,14 @@
 namespace p1 {
 namespace humanveto {
 
-// The loop's own vetoes (repair.hpp g_phantomBands, registered there): the panel draws them beside the person's, never edits them.
 inline const std::vector<std::string>* loopBands = nullptr;
 
-// Calls that went out with at least one box in force, this session: a plan filed after one carries `humanveto=N` in its header line.
 inline long long calls = 0;
 
-// The box lines that were in force for the last dp call (repair.hpp): a line in the file that is not here was put down since.
 inline std::vector<std::string> called;
-// The (box line, entry tick) pairs the ladder has already forced a rung for: the same box entered again at about the same tick is an ordinary wall.
+
 inline std::vector<std::pair<std::string, long long>> forced;
 
-// The plan a Replay session plays has a person's hand in it (parts a person played, or solved with their veto boxes in force: plan_io.hpp's `# human=` line and `humanveto=` header word),
-// read when the session is configured (session.hpp). The overlay says "Human-assisted" under the bot badge while this holds, and while a solve is running with a veto in force.
 inline bool assistedPlan = false;
 inline bool assisted() { return assistedPlan || calls > 0; }
 
@@ -40,7 +29,6 @@ struct Box {
     double y0 = -1e18, y1 = 1e18;
 };
 
-// Where the boxes are kept: cfg humanvetofile, else DATA_DIR/humanveto_lv<level id>.txt.
 inline std::string path() {
     return !g_cfg.humanVetoFile.empty() ? g_cfg.humanVetoFile
                                         : std::string(DATA_DIR) + "/humanveto_lv" + std::to_string(g_cfg.levelId) + ".txt";
@@ -53,7 +41,6 @@ inline std::string trim(std::string s) {
     return s.substr(b);
 }
 
-// One line to a box. False for a blank line, a comment, or anything that is not a box (the caller may say so).
 inline bool parseLine(const std::string& raw, Box& out, bool* wasContent = nullptr) {
     const std::string ln = trim(raw);
     if (wasContent) *wasContent = !(ln.empty() || ln[0] == '#');
@@ -76,7 +63,6 @@ inline bool parseLine(const std::string& raw, Box& out, bool* wasContent = nullp
     return true;
 }
 
-// The line a box is written as (round-trips through parseLine).
 inline std::string lineOf(const Box& b) {
     char s[160];
     std::snprintf(s, sizeof(s), "%.1f,%.1f,%d,%.1f,%.1f", b.x0, b.x1, b.mode, b.y0, b.y1);
@@ -100,7 +86,6 @@ inline std::vector<Box> read() {
     return v;
 }
 
-// Put a box down: one line at the end of the file. False when the file cannot be written.
 inline bool append(const Box& b) {
     std::ofstream f(path(), std::ios::app);
     if (!f) return false;
@@ -108,8 +93,6 @@ inline bool append(const Box& b) {
     return (bool)f;
 }
 
-// Take away the box the world point (wx, wy) is in -- the one put down last of those that hold it. The other lines (comments, lines
-// that are not boxes) are kept as they are. The number of boxes removed: 0 or 1.
 inline int removeAt(double wx, double wy) {
     std::vector<std::string> lines = readLines();
     int hit = -1;
@@ -126,5 +109,5 @@ inline int removeAt(double wx, double wy) {
     return 1;
 }
 
-}  // namespace humanveto
-}  // namespace p1
+}
+}

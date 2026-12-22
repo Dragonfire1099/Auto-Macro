@@ -1,20 +1,5 @@
 #pragma once
-// P7-0 (restructure draft section 7.16): the canonical serializer of a State and layerdigest v2.
-//
-// v1 (--layerdigest) hashes a PROJECTION of each state (AUD-856). v2 serializes EVERY field of the State in a fixed order, so that "the layer is bit-for-bit the same set of states" can be said and a
-// differing field can be named. What is NOT in it, and why:
-//   - State::parent (an arena index: it is renumbered when the arena is compacted, so it differs between runs that are the same search). The lineage is checked by the plan and the trace md5, not here.
-//   - State::evgate (the digest of the game events a lineage raised for the level's Event triggers, 11-19): skipped until the search reads it, so a layer of a level with no Event trigger serializes as it did. The next change that
-//     reads it makes it a serialized field (a version step of the record: fields.json "version").
-//   - padding between members (never written; the tiling check below says exactly how many bytes there are).
-//   - the pointers' addresses: a pointer to an Obj is written as that object's uid (-1 for null), the spill chain as the uids along it. (An Obj without a uid column has uid -1: two such objects are not told apart.)
-//   - slRef / slRef2 (handles into SlStore, numbered by allocation order): written as gdcol::slKeyBitsOf(ref), what the search tells apart; the rest of a shadow block is not serialized (only under --shadowstep).
-// The order of the states in a layer does not matter: records are sorted by their bytes (lexicographic) before they are hashed or dumped, so the digest is a function of the SET. Floats are written as their raw
-// bits, so +0.0 and -0.0 differ; a NaN is counted (printed at the end), not refused. Little-endian host.
-//
-// THE FIELD TABLE is DP_STATE_FIELDS below, one row per member of State in declaration order: kind 'i' bytes as they are, 'f' float(s), 'P' pointer(s) to Obj, 'S' the spill chain, 'L' a shadow-store handle,
-// 'K' skipped. tools/check_state_serial.py compares it with the members of struct State in state.hpp (run it after touching State), and the static_assert below fails when the members' sizes plus the padding
-// stop adding up to sizeof(State), so a member added without a row is caught twice.
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -232,7 +217,7 @@ constexpr size_t kCoveredBytes = 0
     DP_STATE_FIELDS(X)
 #undef X
     ;
-constexpr size_t kStatePadBytes = 37;   // (-1: ctrlT2 took one of the padding bytes after ctrlT) (trigBtn: 4 of tail padding behind it) (tapDown took 1 of the tail padding) (+4: tapWin's tail, 20 bytes of evKey / tapN / tapWin in a State that grew by 24) (-1: gravTouch2 took one of the padding bytes after gravTouch) bytes the table does not cover: 21 of alignment padding (12 still empty; revFired took 2; --camy's camTwStart 4, camPortal 1, camY 4 sit in the rest, with no row of their own) + 8 for --camy's camDy / camTan at the end (bandOffY, --camyband branch B, took 4 of the 8 bytes the State grew by and has a row: the 4 left are alignment)
+constexpr size_t kStatePadBytes = 37;
 #ifndef DP_STATE_SERIAL_PROBE
 static_assert(kCoveredBytes + kStatePadBytes == sizeof(State),
               "State's members and the padding no longer add up to sizeof(State): a member was added, removed or resized. Add its row to DP_STATE_FIELDS (dp/state_serial.hpp), run tools/check_state_serial.py, "
@@ -278,7 +263,6 @@ template <> struct Ser<'L'> {
 };
 template <> struct Ser<'K'> { static void run(std::vector<uint8_t>&, const void*, size_t) {} };
 
-// one state -> its record (appended to `o`)
 inline void serializeState(const State& s, std::vector<uint8_t>& o) {
     ++g_serialStats.states;
 #define X(k, n) Ser<k>::run(o, &s.n, sizeof(s.n));
@@ -286,7 +270,6 @@ inline void serializeState(const State& s, std::vector<uint8_t>& o) {
 #undef X
 }
 
-// the byte range of every field in a record (the table's order; the spill chain is variable): for comparing two records field by field
 inline void fieldSlices(const std::vector<uint8_t>& rec, std::vector<std::pair<uint32_t, uint32_t>>& out) {
     out.clear();
     uint32_t off = 0;
@@ -304,7 +287,6 @@ inline void fieldSlices(const std::vector<uint8_t>& rec, std::vector<std::pair<u
     }
 }
 
-// 128 bits from two differently seeded 64-bit streams (a digest for comparing runs, not a cryptographic hash)
 struct Dig128 {
     uint64_t a = 0x243F6A8885A308D3ULL, b = 0x13198A2E03707344ULL, n = 0;
     static uint64_t rotl(uint64_t v, int r) { return (v << r) | (v >> (64 - r)); }
@@ -322,11 +304,10 @@ struct Dig128 {
     void finish() { word(n); word(~n); }
 };
 
-// the layer: every record, sorted by bytes. `dig` is hashed over the sorted records, `recs` (if non-null) receives them.
 inline void layerRecords(const std::vector<State>& layer, std::vector<std::vector<uint8_t>>& recs) {
     recs.clear(); recs.reserve(layer.size());
     for (const State& s : layer) { recs.emplace_back(); recs.back().reserve(768); serializeState(s, recs.back()); }
-    std::sort(recs.begin(), recs.end());   // vector<uint8_t> < is lexicographic, a shorter prefix first
+    std::sort(recs.begin(), recs.end());
 }
 inline Dig128 layerDigest(const std::vector<std::vector<uint8_t>>& recs) {
     Dig128 d;
@@ -336,7 +317,6 @@ inline Dig128 layerDigest(const std::vector<std::vector<uint8_t>>& recs) {
     return d;
 }
 
-// the layout of one record for tools/layer_diff.py: name, kind, and the byte length of a fixed field (0 = variable: the spill chain is u32 count + count x i32)
 inline void writeFieldsJson(const std::string& path) {
     std::FILE* f = std::fopen(path.c_str(), "w");
     if (!f) return;
@@ -358,5 +338,5 @@ inline void writeFieldsJson(const std::string& path) {
     std::fclose(f);
 }
 
-}  // namespace stser
-}  // namespace dp
+}
+}

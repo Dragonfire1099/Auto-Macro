@@ -1,5 +1,4 @@
-# Regenerates src/mod/switch_overlay_dex.gen.hpp from src/mod/android/SwitchOverlay.java (javac + d8 from the Android SDK).
-# The dex is embedded in the mod and loaded with InMemoryDexClassLoader on Android (see switch_overlay.hpp).
+
 param([string]$Sdk = "$env:LOCALAPPDATA\Android\Sdk", [string]$Platform = 'android-33', [string]$BuildTools = '33.0.0')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot

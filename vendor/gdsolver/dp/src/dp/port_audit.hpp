@@ -9,42 +9,32 @@
 
 namespace dp {
 
-// --portaudit (default off; print only -- nothing here is read back by the search, so the plan is the same with the flag on or off).
-//
-// The question (Orch 11-05, audit AUD-857): State::portSeen / portSeen2 (the portals the body overlapped on this tick and the one before: step.hpp's portal-once rule reads them on the NEXT tick) are not
-// in the dedupe key, so two children that share a key and differ only in them are merged and one of the two is lost. Does the loss matter -- do the two part on the next tick?
-//
-// Counted on the CANDIDATES, before the dedupe (the children of one group as phase 1 stepped them): a candidate whose key was already taken by an earlier valid candidate of the group, and whose
-// portSeen / portSeen2 differ from that first one's, is a collision "pair" (first, other). (Counting after the dedupe, on `nxt`, cannot see the child that was dropped.)
-// A sample of the pairs (portAuditSample a layer) is kept and, in the next layer, when the group they belong to is stepped, BOTH states are stepped one more tick with each input the model allows, under
-// that layer's own context, and the two children are compared: key (modelKeyOf ^ rules.keyBits), then y / vy / xAbs, then whether either died.
 inline bool g_portAudit = false;
 inline int g_portAuditSample = 8;
 
 struct PortAuditStats {
-    long long layers = 0;       // layers with at least one collision pair
-    long long kids = 0;         // valid, alive candidates looked at
-    long long keyShared = 0;    // candidates whose key an earlier candidate of the group already had
-    long long pairs = 0;        // ...of those, with portSeen / portSeen2 different from that first candidate's
-    long long pairsReal = 0;    // ...of those, pairs where either state names a real portal in portSeen / portSeen2 (an entry >= 0: a portal the body overlapped); the rest differ only by the -1 / -2 markers
-    long long sampled = 0;      // pairs kept for the next layer
-    long long outcomes = 0;     // (pair, input) steps compared
-    long long same = 0;         // same key, same y / vy / xAbs, both alive
-    long long keyDiffers = 0;   // the children's keys differ
-    long long bodyDiffers = 0;  // same key, y / vy / xAbs differ
-    long long deadDiffers = 0;  // one child died, the other did not
+    long long layers = 0;
+    long long kids = 0;
+    long long keyShared = 0;
+    long long pairs = 0;
+    long long pairsReal = 0;
+    long long sampled = 0;
+    long long outcomes = 0;
+    long long same = 0;
+    long long keyDiffers = 0;
+    long long bodyDiffers = 0;
+    long long deadDiffers = 0;
     long long bothDead = 0;
-    long long noInput = 0;      // inputs the model does not allow for one of the two (skipped)
-    // ISOLATED: the same two states with ONLY portSeen / portSeen2 swapped (a against a-with-b's-portSeen, and b against b-with-a's-portSeen), so a difference is the portSeen alone -- the pair above also
-    // differs in y / vy inside the key's bins, which the dedupe has always merged
+    long long noInput = 0;
+
     long long isoOutcomes = 0, isoSame = 0, isoKeyDiffers = 0, isoBodyDiffers = 0, isoDeadDiffers = 0, isoBothDead = 0;
-    long long expired = 0;      // sampled pairs whose group was not stepped in the next layer
+    long long expired = 0;
 };
 inline PortAuditStats g_portAuditStats;
 
 struct PortAuditPair {
-    State a, b;          // first candidate with the key, the colliding candidate
-    long long t = 0;     // the layer they were stepped in (their children are the next layer's parents)
+    State a, b;
+    long long t = 0;
     bool done = false;
 };
 inline std::vector<PortAuditPair> g_portAuditPending;
@@ -53,7 +43,6 @@ inline bool portSeenDiffers(const State& a, const State& b) {
     return std::memcmp(a.portSeen, b.portSeen, sizeof a.portSeen) != 0 || std::memcmp(a.portSeen2, b.portSeen2, sizeof a.portSeen2) != 0;
 }
 
-// does the state name a real portal (a uid) in either list? (-1 = empty slot, -2 = the born-last-tick marker)
 inline bool portSeenReal(const State& s) {
     for (int i = 0; i < 3; ++i)
         if (s.portSeen[i] >= 0 || s.portSeen2[i] >= 0) return true;
@@ -70,8 +59,6 @@ inline PortOutcome portAuditClassify(bool deadA, bool deadB, uint64_t keyA, uint
     return PortOutcome::Same;
 }
 
-// The collision pairs of one group's candidates (before the dedupe): (index of the first candidate with the key, index of the colliding one), in candidate order. `Kid` has .s (State), .key,
-// .dead and .valid, as search_dp.hpp's Child does. Pure: it counts nothing and keeps nothing.
 template <class Kid>
 std::vector<std::pair<size_t, size_t>> portAuditFind(const std::vector<Kid>& kids, long long* aliveKids = nullptr, long long* keyShared = nullptr) {
     std::vector<std::pair<size_t, size_t>> out;
@@ -88,14 +75,13 @@ std::vector<std::pair<size_t, size_t>> portAuditFind(const std::vector<Kid>& kid
     return out;
 }
 
-// Step a recorded pair one tick with each input. `stepFn(state, input, out, key)` returns -1 (the model does not allow this input), 0 (the child died) or 1 (alive; `out` and `key` set).
 template <class StepFn>
 void portAuditStepPair(PortAuditPair& p, StepFn&& stepFn) {
     State aSwap = p.a, bSwap = p.b;
     std::memcpy(aSwap.portSeen, p.b.portSeen, sizeof aSwap.portSeen);   std::memcpy(aSwap.portSeen2, p.b.portSeen2, sizeof aSwap.portSeen2);
     std::memcpy(bSwap.portSeen, p.a.portSeen, sizeof bSwap.portSeen);   std::memcpy(bSwap.portSeen2, p.a.portSeen2, sizeof bSwap.portSeen2);
     for (int input = 0; input < 2; ++input) {
-        for (int which = 0; which < 2; ++which) {   // the isolated comparisons
+        for (int which = 0; which < 2; ++which) {
             const State& orig = which ? p.b : p.a;
             const State& swapped = which ? bSwap : aSwap;
             State co, cs;
@@ -137,4 +123,4 @@ inline void portAuditPrint() {
                 s.isoOutcomes, s.isoSame, s.isoKeyDiffers, s.isoBodyDiffers, s.isoDeadDiffers, s.isoBothDead);
 }
 
-}  // namespace dp
+}

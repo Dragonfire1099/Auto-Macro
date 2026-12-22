@@ -4,12 +4,7 @@
 #include "dp/cam_y_obs.hpp"
 #include "dp/clearance.hpp"
 #include "dp/game_event.hpp"
-// ...and the reference watch, whose globals this file clears. It was not in the
-// chain: only cli.hpp includes this header, and cli.hpp had already pulled
-// refwatch.hpp in, so the omission was invisible until src/mod/dp_bridge.cpp --
-// the other caller of resetInvocationState -- failed to compile. refwatch.hpp
-// includes frames.hpp and state.hpp and nothing includes reset.hpp except
-// cli.hpp, so there is no cycle.
+
 #include "dp/refwatch.hpp"
 #include "dp/search_census.hpp"
 #include "dp/port_audit.hpp"
@@ -17,63 +12,8 @@
 
 namespace dp {
 
-// ---- state that must not survive one call into the next -------------------
-//
-// The solver was written as a process: `leveldp` parses a command line, loads a level, searches,
-// prints, exits. Under that assumption a namespace-scope global IS per-solve state, and nothing
-// ever had to clear one.
-//
-// The mod broke that assumption. It calls cliMain in-process (dp/src/dpcore.cpp) dozens of
-// times per level, so every one of those globals now reaches the NEXT call -- and only ever the
-// mod's next call, never the CLI's. That is the worst shape a bug can have: it cannot be
-// reproduced with the tool everything is measured with.
-//
-// It is not theoretical. Measured with dp/src/seqcall_main.cpp on lv16, running the SAME
-// arguments twice -- once alone, once after an unrelated call that had a start band, needtrig
-// flags, a spent rotation and a fixups file:
-//
-//   alone        maxAlive=3528 capHits=1772 dropped=974313, plan 1,416 bytes
-//   after it     maxAlive=3540 capHits=1775 dropped=972541, plan 1,444 bytes
-//
-// Different plan, different trace, from identical arguments. Some of the leaks are worse than
-// drift: `g_needSkip` only ever ORs bits in, so a box skipped once is skipped for the rest of
-// the session; the start band's kind never went back to "none given", so a call with no band
-// inherited the previous one's; `g_touch` is appended to by every load, so a level's touch pile up in
-// a list that is read only 32 entries deep; and `g_baseLv` points at a Level local to cliMain,
-// which is dangling the moment it returns.
-//
-// So: reset to exactly what a freshly started process would hold. For the CLI this is a no-op --
-// it runs once -- which is also how the change is proven safe: byte-identical solver output on
-// the replay/cold suite (py/quick_regress.py; see rule 3 in CLAUDE.md).
-//
-// **Write the DECLARED default, not the value it happens to have today.** A line here that
-// repeats a literal is a second copy of the default, and when the declaration is changed and
-// this is not, every in-process solve silently runs the OLD behaviour while the header says
-// otherwise -- which is un-reproducible with the CLI, exactly as above. That cost a day on
-// 2026-08-28: a rule flipped on in step.hpp was held off by a `= false` here, and the level it
-// was measured on came back failing with the rule's own signature. Prefer naming the constant
-// the declaration uses; if the default is a bare literal, changing it means changing both.
-//
-// TWO DELIBERATE EXCEPTIONS, both set from OUTSIDE a call:
-//   * g_levelCsv -- the mod puts the level in here before calling and clears it after, so this
-//     is the caller's data, not the last solve's. Clearing it here would leave the mod unable to
-//     load a level at all.
-//   * g_progress -- a live readout the mod polls from another thread while the search runs. It
-//     belongs to the call in flight, not to the one that finished; cliMain re-opens it at the
-//     search. (g_outcome IS reset, by cliMain itself, and for the opposite reason: a stale
-//     verdict must never be readable as this call's answer.)
-//
-// NOT STATE EITHER: the tables kept across calls on purpose (cli.hpp LevelTextCache,
-// GroupLayersCache with its g_groupLayersGen; triggers.hpp TrigRowsCache, GroupMembersCache). Each
-// is handed out only when the bytes it was made from are the same bytes, so a hit is what parsing
-// them again would give. The ladder's level cache (cli.hpp LadderLevelCache, g_ladder) lives for
-// one ladder: cliMain empties it when the ladder ends, and this runs between that ladder's
-// attempts, which is exactly what it must survive.
-//
-// WHEN ADDING A GLOBAL TO dp/, ADD IT HERE. The guard against forgetting is seqcall: run the
-// same arguments alone and after a loaded call and diff the plan.
 inline void resetInvocationState() {
-    // bands.hpp
+
     g_startBandKind = BandKind::Unknown;
     g_startBandFloor = 0.0;
     g_startBandCeil = 0.0;
@@ -93,43 +33,40 @@ inline void resetInvocationState() {
     g_impCount = 0;
     g_vyWatchT2 = -1;
 
-    // clearance.hpp -- instrumentation. The tallies are per solve, so a second
-    // in-process call must not read the first one's cells.
     g_clearProbe = false;
     g_portAudit = false; g_portAuditStats = PortAuditStats{}; g_portAuditPending.clear();
     g_capAudit = false; g_capAuditEvery = 10; g_capAuditStats = CapAuditStats{};
     g_clear.reset();
     g_goalDiv = GoalDiversity{};
 
-    // constants.hpp -- the measured values, which --flags override per call
     g_hazDbgUid = -1;
-    g_camy = false;   // --camy (cam_y_obs.hpp): observation only
+    g_camy = false;
     g_camyRest = -1e30; g_camyZoomSeed = -1.0; g_camyOffSeed = 0.0;
-    g_camyBand = false;   // --camyband (cam_y_obs.hpp)
-    dp::gdcam::g_camNoLive = false;   // --camynolive (cam_model.hpp)
-    dp::gdcam::g_camFloorGd = false;  // --camfloorgd (cam_model.hpp)
-    dp::gdcam::g_camFloorFresh = false;   // --camfloorfresh (cam_model.hpp)
-    dp::gdcam::g_camTpVoid = false;   // --camtpvoid (cam_model.hpp)
-    dp::gdcam::g_camExitAxis = false;   // --camexitaxis (cam_model.hpp)
-    gdtrig::g_areaCentreCover = false;   // --areacentrecover (trigshadow.hpp)
-    gdtrig::g_touchOwnOff = false;   // --touchownoff (trigshadow.hpp)
-    gdtrig::g_touchCallLog = false;   // --touchcalllog (trigshadow.hpp)
-    gdtrig::g_shadowParticle = false;   // --shadowparticle (trigshadow.hpp)
-    gdtrig::g_collEvent = false;   // --collevent (trigshadow.hpp)
+    g_camyBand = false;
+    dp::gdcam::g_camNoLive = false;
+    dp::gdcam::g_camFloorGd = false;
+    dp::gdcam::g_camFloorFresh = false;
+    dp::gdcam::g_camTpVoid = false;
+    dp::gdcam::g_camExitAxis = false;
+    gdtrig::g_areaCentreCover = false;
+    gdtrig::g_touchOwnOff = false;
+    gdtrig::g_touchCallLog = false;
+    gdtrig::g_shadowParticle = false;
+    gdtrig::g_collEvent = false;
     dp::gdev::g_evOrderKey = true;
     dp::gdev::g_tapCountForm = false;
     dp::gdtrig::g_countForms.clear();
-    dp::gdev::g_evCanon = false;   // --evcanon (game_event.hpp)
-    dp::gdev::g_evCanonCheck = false;   // --evcanoncheck (game_event.hpp)
-    dp::gdev::g_tapEdgeKey = false;   // --tapedgekey (game_event.hpp)
-    dp::gdev::g_lockXKey = false;   // --lockxkey (game_event.hpp)
-    dp::gdev::g_crossPendKey = false;   // --crosspendkey (game_event.hpp)
-    dp::gdev::g_lockXKeyParts = 3;   // --lockxkeyparts (game_event.hpp)
-    gdtrig::g_noopEditCover = false;   // --noopeditcover (trigshadow.hpp)
-    gdtrig::g_kfOn = false; gdtrig::g_kfTable.clear();   // --keyframes (trigshadow.hpp)
-    dp::gdcam::g_camNoGroupSpawn = false;   // --camnogroupspawn (cam_model.hpp)
-    dp::gdcam::g_camTouchRot = false;   // --camtouchrot (cam_model.hpp)
-    dp::gdcam::g_camStaticNoTarget = false;   // --camstaticnotarget (cam_model.hpp)
+    dp::gdev::g_evCanon = false;
+    dp::gdev::g_evCanonCheck = false;
+    dp::gdev::g_tapEdgeKey = false;
+    dp::gdev::g_lockXKey = false;
+    dp::gdev::g_crossPendKey = false;
+    dp::gdev::g_lockXKeyParts = 3;
+    gdtrig::g_noopEditCover = false;
+    gdtrig::g_kfOn = false; gdtrig::g_kfTable.clear();
+    dp::gdcam::g_camNoGroupSpawn = false;
+    dp::gdcam::g_camTouchRot = false;
+    dp::gdcam::g_camStaticNoTarget = false;
     g_camTouchEnts.clear(); g_camTouchNew = 0; g_camTouchSpan = 0.0;
     g_camyObs.reset();
     g_camyLevel.clear(); g_camyEv = CamyPortalEv{}; g_camyStart = -1e30; g_camyStaticSeed.clear();
@@ -165,7 +102,7 @@ inline void resetInvocationState() {
     g_shadowDual = true;
     g_forceBoxOn = true;
     g_rotTouch = true;
-    g_rotRecBox = false;           // frames.hpp
+    g_rotRecBox = false;
     g_spiderNoExtCol = true;
     g_followTouch = false;
     g_tap2Max = 4;
@@ -276,23 +213,18 @@ inline void resetInvocationState() {
     kStickGap = 4.034;
     kRotPerpWin = 150.0;
     kStepDepth = 3.15;
-    // The mod calls the solver more than once per process, so a flag left set by
-    // the previous level would silently put coin routing on for the next one
-    // (the in-process caller's globals are this file's whole subject).
+
     g_coinRoute = false;
     g_worldGates = false;
     g_coinMaskSeed = 0;
     g_coinSkip = 0;
     g_itemBase.clear();
     g_collect.clear();
-    // ...and the two maps the same load fills beside it: loadCollectibles only ever added to the
-    // givers, and the coin uids were assigned only under --coins, so in one process each held
-    // the previous levels' (and a call without --coins read the last coin call's).
+
     g_itemGiver.clear();
     g_coinUids.clear();
     kCoinMargin = 0.0;
 
-    // dynamics.hpp
     g_recPhase = TouchMask{};
     g_autoTrig.clear();
     g_autoStopBy.clear();
@@ -323,7 +255,7 @@ inline void resetInvocationState() {
     g_dynDbg = -1;
     g_dynPosDumpT.clear();
     g_obbDumpLo = 0.0; g_obbDumpHi = -1.0;
-    if (g_geoDumpF) std::fclose(g_geoDumpF);   // --geodump (dynamics.hpp): print only, per call
+    if (g_geoDumpF) std::fclose(g_geoDumpF);
     g_geoDumpF = nullptr;
     g_geoT0 = 0;
     g_geoT1 = -1;
@@ -337,39 +269,30 @@ inline void resetInvocationState() {
     g_recOwnEntry.fill(-1);
     g_formulaRecHit.store(0);
     g_formulaRecMiss.store(0);
-    // The rotation router's counts (`rotplace:` prints them). The loader only adds to them, so
-    // in-process every call printed the sum over all the calls before it.
-    // ...and three flags the audit had been carrying as known defects. Two are
-    // diagnostics, but g_rotSplit was not (removed: rotation splitting is
-    // physics, not instrumentation, and is always on now).
+
     g_rotCheck = false;
     g_shiftStat = false;
-    // ...and the locked box, which the loader finds. Same trap as
-    // g_touchMoveTicks: left behind, the next level in a one-session run reads
-    // the PREVIOUS level's box index, and a one-session run is exactly the
-    // arrangement the serial cold uses.
+
     g_lockBox = -1;
     g_lockTicks = 0.0;
 
-    // fixup.hpp -- --fixups appends, so without this the file is loaded once per call and the
-    // records of every earlier call are still in the list
     g_fixups.clear();
     g_fixupKills.clear();
     g_fixupDeltas.clear();
     g_fixupHits = 0;
-    g_fixKillWorld = false;   // constants.hpp
-    g_seamKeepOn = false;     // groups.hpp
-    g_touchReArm = true;           // constants.hpp
-    g_traceHold = false;           // constants.hpp
-    g_hsShadow = true;             // constants.hpp
-    g_ringSlots = true;            // constants.hpp
-    g_ringSlotsKey = true;         // constants.hpp
-    g_holdRecBox = true;           // constants.hpp
-    g_hsMergeAudit = false;        // constants.hpp
+    g_fixKillWorld = false;
+    g_seamKeepOn = false;
+    g_touchReArm = true;
+    g_traceHold = false;
+    g_hsShadow = true;
+    g_ringSlots = true;
+    g_ringSlotsKey = true;
+    g_holdRecBox = true;
+    g_hsMergeAudit = false;
     g_hsMergeDropped = 0; g_hsMergeDroppedDistinct = 0; g_hsMergeReplaced = 0; g_hsMergeReplacedDistinct = 0; g_hsMergeStored = 0;
-    g_hsP22 = 1;                   // constants.hpp
-    g_spawnBySource = -1;          // constants.hpp
-    g_traceContact = false;        // constants.hpp
+    g_hsP22 = 1;
+    g_spawnBySource = -1;
+    g_traceContact = false;
     g_dynKillUids.clear();
     g_fixKillStale = 0;
     for (FixupCensusRow& row : g_fixupCensus) row = FixupCensusRow{};
@@ -377,10 +300,8 @@ inline void resetInvocationState() {
     g_fixupCallRotSeen = 0;
     for (FrameRevRow& row : g_frameRevReach) row = FrameRevRow{};
 
-    // frames.hpp
     g_rotTrig.clear();
-    // ...and the queue built from them. Same pairing rule as everywhere else in
-    // this file: it is constructed per level, so it is cleared per call.
+
     g_rotQ.clear();
     g_rotQBeg.fill(0);
     g_rotQEnd.fill(0);
@@ -393,8 +314,7 @@ inline void resetInvocationState() {
     g_rotSpawnType.clear();
     g_rotWatchLo = -1;
     g_rotWatchHi = -1;
-    // --coindbg / --supdbg (removed) are set only when passed (cli.hpp), so one call's printout carried into
-    // the next in-process call (tools/reset_coverage.py, 2026-10-09)
+
     g_coinDbgT = -1;
     g_qfoldLo = -1;
     g_qfoldHi = -1;
@@ -417,7 +337,7 @@ inline void resetInvocationState() {
     g_gpHandoff.clear();
     g_vetoPhys = false;
     g_resimLadderPartial = false;
-    g_resimLadderBound = 1500;   // --rlbound (constants.hpp); 0 is the off arm
+    g_resimLadderBound = 1500;
     g_resimLadderSpread0 = false;
     g_verdictInfo = false;
     g_resimPX = 0.f;
@@ -429,22 +349,9 @@ inline void resetInvocationState() {
     g_seedDump = -1;
     g_seedEvery = 0;
     g_p2Touch = false;
-    // ...and the anchor payload. Left behind, LEVEL N's payload seeds LEVEL
-    // N+1 in a one-session cold run -- and it does so plausibly, planning
-    // against a world where triggers are already open, which is the shape
-    // CLAUDE.md records as having hidden under a green 22/22 for months. A
-    // launch per level cannot reach it, so no per-level regression will.
+
     g_anchorState.clear();
-    // ...and the claims that payload made. `owns=touch` / `owns=portal` are only
-    // ever set to true, by parsing an anchor payload (cli.hpp:1148-1150), and
-    // nothing sets them back -- so in the mod a level whose payload claimed a
-    // subsystem hands that claim to every later call in the session, including
-    // calls whose payload claims nothing. It is not inert: cli.hpp:1239 branches
-    // on g_ownsPortal, and 1174-1180 turn a claim into a hard refusal when the
-    // key it implies is absent, so an inherited claim can refuse a payload that
-    // is complete for what it actually declares. config.hpp:212-220 already
-    // plans to turn portalPayload on for cold verdicts, which is the gate that
-    // makes this reachable rather than merely latent.
+
     g_ownsTouch = false;
     g_ownsPortal = false;
     g_ownsHist = false;
@@ -475,8 +382,8 @@ inline void resetInvocationState() {
     g_seedHistT0 = -1;
     g_shadowAreaXy0 = false;
     g_noPlaceFormula = true;
-    g_xlockCover = true;   // --xlockcover (constants.hpp; on, --no-xlockcover is the off arm)
-    g_camBoundCover = false;   // --camboundcover (constants.hpp)
+    g_xlockCover = true;
+    g_camBoundCover = false;
     g_p2GravBoth = true;
     g_dualGravTouch = false;
     g_ringLiveSize = true;
@@ -508,8 +415,8 @@ inline void resetInvocationState() {
     g_startRHover2 = 0;
     gdcol::g_spiderGrid = true;
     gdcol::g_levelHasEventTrig = true;
-    gdev::evChainReset();   // the level's event record (State::evgate's chain) and the events its Event triggers listen for
-    gdev::g_supplyEventUids.clear();   // ...and the objects only an Event trigger's chain switches (dynamics.hpp applyTriggersImpl): a one-session run's next level must not meet the last one's uids
+    gdev::evChainReset();
+    gdev::g_supplyEventUids.clear();
     g_sameTick = true;
     g_unlinkTrigs.clear();
     g_ctrlTrigs.clear();
@@ -525,15 +432,11 @@ inline void resetInvocationState() {
     g_stopJump = true;
     g_reverseTrig = true;
 
-    // level.hpp -- the rotated copies belong to the level that built them, and g_baseLv points
-    // into cliMain's own frame
     for (auto& f : g_frameLv) f.reset();
     g_baseLv = nullptr;
 
-    // level_loader.hpp (g_levelCsv is the caller's -- see above)
     g_obb.clear();
 
-    // modifiers.hpp
     g_deadBands.clear();
     g_forceBoxes.clear();
     g_forceIdsPath.clear();
@@ -559,10 +462,7 @@ inline void resetInvocationState() {
     g_followCellStickyUids.clear();
     g_zoomTrigs.clear();
     zoomCrossReset(0);
-    // bands.hpp: the objrects header's own answer to "does this dump carry the
-    // Free Mode / touch / spawn columns". Per level, so it has to be cleared
-    // with everything else -- a stale `true` would let the next level in the
-    // same process use the band's own height with no gate behind it.
+
     g_freeModeCol = false;
     g_trigGateCol = false;
     g_staticCamCol = false;
@@ -577,7 +477,6 @@ inline void resetInvocationState() {
     g_slideBoxes.clear();
     g_pressRings.clear();
 
-    // search_key.hpp
     g_topAhead.clear();
     g_topAheadDyn.clear();
     g_shipYq = 0.5;
@@ -588,7 +487,6 @@ inline void resetInvocationState() {
     g_keyXq = kDefKeyXq;
     g_keyXqFly = kDefKeyXq;
 
-    // speed.hpp
     kSupportTol = 0.01;
     g_startSpeedMul = 0.0;
     g_dynHazPad = 0.0;
@@ -639,20 +537,15 @@ inline void resetInvocationState() {
     g_shiftDbgUid = -1;
     g_shiftDbgDone = false;
 
-    // stairs.hpp -- a stream owned by the call that opened it
     g_snapOut = nullptr;
 
-    // state.hpp
     g_threads = 4;
 
-    // thread_pool.hpp
     g_aliveCap = 16000;
     g_capMap.clear();
     g_memStat = false;
     g_phaseProf = false;
-    // progress.hpp's checkpoint channel is NOT reset here: its `enabled`/`cancel` belong to the
-    // CALLER -- the mod clears `cancel` before every solve and turns `enabled` on for the session,
-    // and a per-invocation reset would silently undo both.
+
     g_gcNodes = 8000000;
     g_memLimitMiB = 6144;
     g_waveTidy = 0.0;
@@ -670,10 +563,9 @@ inline void resetInvocationState() {
     g_lossy = LossyStat{};
     g_yBound = 700.0;
 
-    // triggers.hpp
     g_touch.clear();
     g_rotTouchBoxes.clear();
-    g_touchFollowObjs = nullptr;   // pointed into the last call's Level
+    g_touchFollowObjs = nullptr;
     g_touchFollowRigid = false;
     g_followTouchBox = false;
     g_pickupTok = true;
@@ -695,36 +587,20 @@ inline void resetInvocationState() {
     g_uiDropped = 0;
     g_noActChain = false;
     g_followKey = false;
-    // ...and the per-box move length derived from it. Built beside g_touch in
-    // cliMain, so it is cleared beside g_touch here: left behind, the next
-    // level in a one-session run keys its states against the PREVIOUS level's
-    // box durations, and a leak of exactly that shape lived under a green
-    // 22/22 for months.
+
     g_touchMoveTicks.clear();
-    g_pressWin.clear();   // same reason: built beside g_touch, keyed by the next level otherwise
+    g_pressWin.clear();
     g_actMask = TouchMask{};
     for (auto& f : g_touchFrame) f.clear();
-    // kTouchBits, not 32: the array is std::array<int, kTouchBits>, so a cap of
-    // 32 left slots 32.. holding the previous level's fire ticks in a
-    // one-session run -- the leak this block exists to close.
+
     for (int b = 0; b < kTouchBits; ++b) { g_touchFireT[b] = -1; g_touchFireEntryOnly[b] = 0; }
-    // ...and the boxes' travel coordinates, the last of the touch family that
-    // was not here. A level with 32 boxes followed by one with 5 leaves the
-    // previous level's coordinates in slots 5..31, where the 400 px proximity
-    // gates read them. No firing has been shown today -- the readers index by
-    // State::trig bits and the loader only assigns bits below out.size() -- but
-    // the anchor path re-windows that set (triggers.hpp:437-448) and this
-    // session is changing how anchored bits are made, so the tail stops being
-    // unreachable by construction.
+
     for (int b = 0; b < kTouchBits; ++b) g_touchBoxU[b] = 0.f;
-    // ...and the key census tally, for the same reason as everything else here:
-    // the mod calls cliMain many times per level, and a per-solve count that
-    // carried would be a sum over calls wearing one call's name.
+
     g_keyCensus = false;
     for (int b = 0; b < kTouchBits; ++b) g_keyCount[b].store(0);
-    g_btnObsLayers = 0; g_btnObsStates = 0; g_btnObsWith = 0; g_btnObsExtra = 0; g_btnObsLayersSplit = 0;   // KEYOBS (search_key.hpp)
-    // ...and the search census and the twin skip (search_census.hpp). Their tallies live in
-    // cliMain; only the switches are global.
+    g_btnObsLayers = 0; g_btnObsStates = 0; g_btnObsWith = 0; g_btnObsExtra = 0; g_btnObsLayersSplit = 0;
+
     g_searchCensus = 0;
     g_censusLayersOn = false;
     g_censusLayersPath.clear();
@@ -741,8 +617,7 @@ inline void resetInvocationState() {
     g_gridRingPress = false;
     g_gridRingFreed = 0;
     g_gridMap.clear();
-    // ...and the per-coin closest approach, for the same reason: a second solve
-    // in one process would otherwise report the first one's nearest miss.
+
     for (int i = 0; i < 8; ++i) {
         g_coinNearDy[i] = -1.0;
         g_coinNearX[i] = g_coinNearY[i] = 0.0;
@@ -753,12 +628,7 @@ inline void resetInvocationState() {
     g_coinProbeMaxX = -1e18;
     for (int b = 0; b < kTouchBits; ++b) g_countSaid[b].store(0);
     for (int i = 0; i < 16; ++i) g_itemSaid[i] = 0;
-    // ...and what the cap covered. loadTouchTriggers fills all five, but a
-    // level with no triggers file never calls it, so without this the second
-    // solve in a process publishes the FIRST level's coverage -- and the
-    // UNCOVERED label would name boxes belonging to another level. The
-    // declaration says "zero before it runs"; this is what makes that true on
-    // the second call.
+
     g_trigTotal = g_trigRelevantN = g_trigKept = g_trigDroppedRelevant = 0;
     g_trigDroppedBehind = g_trigDroppedAhead = 0; g_trigDroppedOrbObjs.clear(); g_trigDroppedAheadObjs.clear();
     g_trigMaxKeptX = 0.0;
@@ -792,10 +662,7 @@ inline void resetInvocationState() {
     g_fbForceBox = -1;
     g_fbForceTick = 0;
     g_replayOn = false;
-    // ...and the fireB tally. The three counters only ever `++` (cli.hpp:2748,
-    // 2749, 2760) and nothing zeroes them, so the line printed at cli.hpp:3504
-    // is the PROCESS's running total presented as this solve's -- a number that
-    // grows every call and is read as if it did not.
+
     g_fireBCheck = false;
     g_groupFire = false;
     g_dupBatchCheck = false;
@@ -821,12 +688,6 @@ inline void resetInvocationState() {
     g_fireBNoBit = 0;
     g_fireBTooEarly = 0;
 
-    // refwatch.hpp -- the reference-trace watch. All per call, and one of them
-    // is worse than drift: g_refRows is filled with `g_refRows[t] = r` and
-    // never cleared, so a second --refwatch load MERGES two levels' reference
-    // rows into one map keyed by tick. The rows that do not collide survive,
-    // which is the shape that reads as a plausible reference rather than a
-    // corrupt one.
     g_refWatch = false;
     g_refRows.clear();
     g_rjOn = false;
@@ -852,7 +713,7 @@ inline void resetInvocationState() {
     }
 }
 
-}  // namespace dp
+}
 
 #include "dp/defaults_profile.gen.hpp"
-namespace dp { inline std::string levelCacheProfile() { return defaultsProfile(); } }   // (cli.hpp's --levelcachecheck: defaults_profile.gen.hpp needs the globals reset.hpp is defined after)
+namespace dp { inline std::string levelCacheProfile() { return defaultsProfile(); } }

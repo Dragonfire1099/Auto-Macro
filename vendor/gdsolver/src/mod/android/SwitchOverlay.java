@@ -1,8 +1,5 @@
 package gdsolver;
 
-// The Android half of the loading screen (T295). Compiled to a dex (tools/gen_overlay_dex.ps1) that the mod embeds and loads with
-// InMemoryDexClassLoader; src/mod/switch_overlay.hpp calls these static methods over JNI. Everything here runs on the Android UI thread,
-// which is not the thread that builds the level, so the picture keeps turning while the game's own thread is busy.
 import android.app.Activity;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -46,7 +43,6 @@ public final class SwitchOverlay {
         if (r != null && r.getParent() instanceof ViewGroup) ((ViewGroup) r.getParent()).removeView(r);
     }
 
-    // Any thread. Puts the black view with the spinner over the game's content.
     public static void show(final Activity a, final String text, final boolean hold) {
         UI.post(new Runnable() {
             @Override public void run() {
@@ -89,7 +85,6 @@ public final class SwitchOverlay {
         });
     }
 
-    // The words (without the seconds) and a sign of life; called by the game's thread while a section search holds the view.
     public static void update(final String text) {
         UI.post(new Runnable() {
             @Override public void run() {

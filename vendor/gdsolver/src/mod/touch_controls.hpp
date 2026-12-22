@@ -1,16 +1,5 @@
 #pragma once
-// On-screen controls for platforms without a keyboard (Android): buttons for the session keys.
-//
-// Every session key is read as a held state, g_keyDown[Key] (session_hotkeys.hpp), which the
-// polls turn into presses, repeats and holds. A button here writes the same state while a finger
-// is on it, so it does exactly what its key does -- step and seek repeat when held, the speed
-// steps once per press -- and there is no second copy of any of that behaviour to drift. A button
-// whose key would be refused right now is dimmed and takes no press.
-//
-// The pad is a block of buttons in the bottom-left corner, under the text column and clear of the replay panel at the top right and of the death
-// breakdown at the bottom right, and only while the mod is driving (the same condition as the key legend it replaces). A touch that lands
-// on a button is taken; any other touch goes on to the game. The top button folds the pad away.
-// Icons are GD's own sprites; a frame the game has not loaded falls back to the text label.
+
 #include <Geode/platform/cplatform.h>
 
 #ifndef GEODE_IS_WINDOWS
@@ -20,14 +9,14 @@ namespace touchpad {
 constexpr int PAD_TAG = 0x51D70;
 
 struct ButtonSpec {
-    int key;             // (int)Key, or -1 for the fold button
-    const char* label;   // shown when there is no icon, or the icon's frame is missing
-    const char* icon;    // a sprite frame of GD's, or nullptr
-    bool flipIcon;       // mirror the icon (one arrow sprite serves both directions)
+    int key;
+    const char* label;
+    const char* icon;
+    bool flipIcon;
 };
-// In reading order. Pairs sit side by side: the pair is the same kind of thing (the layout fills whole pairs, an even number of buttons to a row).
+
 inline constexpr ButtonSpec kButtons[] = {
-    {-1, "MENU", nullptr, false},   // the fold handle: a chevron and the word (makeHandle)
+    {-1, "MENU", nullptr, false},
     {(int)Key::Overlay, "TEXT", "GJ_infoIcon_001.png", false},
     {(int)Key::Pause, "PAUSE", "GJ_pauseEditorBtn_001.png", false},
     {(int)Key::Quit, "QUIT", "GJ_closeBtn_001.png", false},
@@ -44,15 +33,11 @@ inline constexpr ButtonSpec kButtons[] = {
 };
 constexpr int kCount = (int)(sizeof(kButtons) / sizeof(kButtons[0]));
 constexpr float kW = 46.f, kH = 24.f, kGap = 4.f;
-// The block's place, from the window and not from a device: its left edge is the text column's (hud.hpp overlayLabel puts every line at x = 10, and that x is inside
-// the view whatever the notch or the corner radius, which is why it is reused rather than a margin of its own); it stands a fraction of the height above the bottom;
-// and it may reach as far right as a fraction of the width (the death breakdown at the bottom right starts past the middle of the screen at every aspect seen).
-constexpr float kLeftEdge = 10.f;
-constexpr float kBottomFrac = 0.04f;    // of the window's height
-constexpr float kReachFrac = 0.5f;      // of the window's width, the block's right limit
 
-// Buttons to a row for a window this wide: as many whole pairs as fit under the reach, at least one pair, never more than there are buttons; the rows then split the
-// buttons evenly (14 buttons: 6 + 6 + 2 on a wide screen, 4 + 4 + 4 + 2 on a narrow one).
+constexpr float kLeftEdge = 10.f;
+constexpr float kBottomFrac = 0.04f;
+constexpr float kReachFrac = 0.5f;
+
 inline int columnsFor(float winWidth) {
     const float room = winWidth * kReachFrac - kLeftEdge;
     int cols = (int)((room + kGap) / (kW + kGap));
@@ -60,25 +45,20 @@ inline int columnsFor(float winWidth) {
     return std::max(2, std::min(cols, kCount + kCount % 2));
 }
 
-// Whether a key does anything right now. The polls apply their own conditions too; these are
-// the ones a person watching can tell apart, and a button outside them neither lights nor acts.
 inline bool keyLive(Key k) {
     switch (k) {
         case Key::Overlay: return !solvingNow();
-        // The screen switch belongs to the solve. Once the solution is being shown it is a
-        // replay, and a replay that cannot be seen is not a replay.
+
         case Key::Render: return showingSolve();
         case Key::SeekBack:
         case Key::SeekForward: return !showingSolve();
-        // A step advances a stopped game; while time runs there is nothing for it to do.
+
         case Key::Step1:
         case Key::Step10: return manualPaused();
         default: return true;
     }
 }
 
-// The buttons that are switches, and whether each is on. Without this a press that turned the map
-// off (its first press in a solve, where it starts on) looked the same as one that did nothing.
 inline bool switchedOn(Key k) {
     switch (k) {
         case Key::Itermap: return itermap::mapWanted();
@@ -152,8 +132,6 @@ public:
         return true;
     }
 
-    // Ahead of the game's own handlers and its menus, so a press on a button never reaches the
-    // level; ccTouchBegan claims only the touches that land on a button.
     void registerWithTouchDispatcher() override {
         cocos2d::CCDirector::sharedDirector()->getTouchDispatcher()->addTargetedDelegate(
             this, -600, true);
@@ -163,7 +141,7 @@ public:
         if (!isVisible() || blockedByMenu()) return false;
         const int i = hit(touch);
         if (i < 0) return false;
-        // A dimmed button still takes the touch (it is on top of the level), it just does nothing.
+
         const int k = kButtons[i].key;
         if (k >= 0 && !keyLive((Key)k)) return true;
         m_touch[touch->getID() & 15] = i;
@@ -179,7 +157,6 @@ public:
         CCLayer::onExit();
     }
 
-    // Once a frame: visibility, the folded state and which buttons are live.
     void refresh(bool visible) {
         using namespace cocos2d;
         if (!visible) {
@@ -194,21 +171,18 @@ public:
             const int k = kButtons[i].key;
             bg->setVisible(k < 0 || !m_folded);
             const bool live = k < 0 || keyLive((Key)k);
-            // A live key that stopped being live while held (the solve ended under a finger) is
-            // let go here, so nothing stays pressed on a dimmed button.
+
             if (!live) releaseKey(k);
             const bool held = k >= 0 && g_keyDown[(size_t)k];
             bg->setOpacity(held ? 220 : 140);
-            // A switch shows which way it is set: the map drawn, the text hidden, the screen off.
+
             bg->setColor(k < 0 ? kHandleColor
                          : switchedOn((Key)k) ? cocos2d::ccColor3B{40, 90, 170}
                                               : cocos2d::ccColor3B{0, 0, 0});
             if (m_sprite[i]) m_sprite[i]->setOpacity(live ? 255 : 70);
             if (m_label[i]) m_label[i]->setOpacity(live ? 255 : 70);
         }
-        // The fold button: the arrow points the way the pad will go.
-        // The handle's chevron points the way a press moves the pad: in (left) while it is out,
-        // out (right) while it is folded.
+
         if (m_chevron) {
             const char* want = m_folded ? "edit_rightBtn_001.png" : "edit_leftBtn_001.png";
             if (want != m_chevronFrame) {
@@ -219,7 +193,7 @@ public:
                 }
             }
         }
-        // PAUSE shows what a press will do: resume while stopped.
+
         if (auto* spr = m_sprite[2]) {
             const bool stopped = probe::g_pause || g_paused;
             const char* want = stopped ? "GJ_playEditorBtn_001.png" : "GJ_pauseEditorBtn_001.png";
@@ -235,8 +209,8 @@ public:
 
 private:
     cocos2d::CCLayerColor* m_bg[kCount] = {};
-    cocos2d::CCSprite* m_sprite[kCount] = {};       // the button's icon, when it has one
-    cocos2d::CCLabelBMFont* m_label[kCount] = {};   // ...or its text
+    cocos2d::CCSprite* m_sprite[kCount] = {};
+    cocos2d::CCLabelBMFont* m_label[kCount] = {};
     int m_touch[16] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
     bool m_folded = false;
     const char* m_pauseFrame = "GJ_pauseEditorBtn_001.png";
@@ -244,8 +218,6 @@ private:
     const char* m_chevronFrame = "edit_leftBtn_001.png";
     static constexpr cocos2d::ccColor3B kHandleColor{70, 70, 90};
 
-    // The fold handle reads as one: a chevron on the left and the word beside it, on a background
-    // of its own colour. Only the word if the chevron's frame is not loaded.
     void makeHandle(cocos2d::CCLayerColor* bg) {
         using namespace cocos2d;
         float textLeft = 4.f;
@@ -264,8 +236,6 @@ private:
         bg->addChild(lbl);
     }
 
-    // GD's pause menu sits over the level; the pad must not take its taps. The menu is a child of
-    // the play layer.
     bool blockedByMenu() {
         auto* pl = PlayLayer::get();
         return pl && pl->getChildByType<PauseLayer>(0) != nullptr;
@@ -309,7 +279,6 @@ private:
         }
     }
 
-    // A key must never stay down after the finger that held it is gone from the pad.
     void releaseAll() {
         for (int& slot : m_touch) {
             if (slot >= 0 && kButtons[slot].key >= 0) g_keyDown[(size_t)kButtons[slot].key] = false;
@@ -318,7 +287,6 @@ private:
     }
 };
 
-// Called once a frame from updateOverlays, with the scene the overlays hang from.
 inline void update(cocos2d::CCNode* parent) {
     if (!parent) return;
     auto* pad = static_cast<Pad*>(parent->getChildByTag(PAD_TAG));
@@ -330,6 +298,6 @@ inline void update(cocos2d::CCNode* parent) {
     if (pad) pad->refresh(want);
 }
 
-}  // namespace touchpad
+}
 
-#endif  // !GEODE_IS_WINDOWS
+#endif

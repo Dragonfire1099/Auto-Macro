@@ -1,14 +1,5 @@
 #pragma once
-// A black window with a spinner, over the game's window, while the game builds the next level (T291).
-//
-// Replacing a level (the takeover keys, the slice's swap) builds the whole next layer on the game's main thread, one to several seconds
-// on a big level, with no frame drawn in between: the window freezes on the last picture and, after about five seconds, Windows greys it
-// out as "not responding". The build cannot leave the main thread (sprites, batch nodes and GL belong to it), so what is shown meanwhile is
-// shown by another thread: a click-through, never-activated popup of its own -- owned by the game's window, so above it and below every other application's, hidden when it is minimised, and moved and sized with it (the window's own timer) -- which draws with GDI and pumps its own messages.
-// It uses nothing but the operating system's own DLLs and no GL; it is closed at the first frame of the new layer (hide), and by its own
-// timer after a minute whatever happens. Windows only; on other platforms every call does nothing.
-//
-// Not for workers (their windows sit on the person's desktop; cfg switchoverlay=2 forces it there, for a test), and off with cfg switchoverlay=0.
+
 #include <atomic>
 #include <cmath>
 #include <string>
@@ -29,25 +20,23 @@
 namespace p1 {
 namespace switchoverlay {
 
-// A section search (T292) holds the window from its first slice to its last, with no cap of its own: the main thread says it is alive every frame (g_beat), and the window closes if that stops for kBeatMs.
 inline std::atomic<bool> g_hold{false};
-inline std::atomic<int> g_layer{0}, g_horizon{0};   // written by the search at each layer boundary, read by the window's timer
+inline std::atomic<int> g_layer{0}, g_horizon{0};
 inline std::atomic<unsigned long long> g_beat{0};
-inline std::atomic<bool> g_pausing{false};   // Escape (Back on Android) was taken during a section search: the words say the menu waits for the layer boundary
+inline std::atomic<bool> g_pausing{false};
 
 #ifdef GEODE_IS_WINDOWS
 inline std::atomic<HWND> g_hwnd{nullptr};
-inline std::atomic<bool> g_open{false};   // a window is up or on its way
+inline std::atomic<bool> g_open{false};
 inline std::atomic<unsigned> g_frames{0};
-inline std::atomic<unsigned long long> g_since{0};   // GetTickCount64 when it opened
+inline std::atomic<unsigned long long> g_since{0};
 inline std::string g_text = "Switching level";
-inline HANDLE g_ready = nullptr;          // signalled when the window exists (or could not be made)
-inline RECT g_rect{};                     // where it goes: the game window's client area, in screen pixels
-inline HWND g_owner = nullptr;              // the game's window: the overlay is OWNED by it (above it, below every other application's window, hidden with it when it is minimised) and follows it
-inline constexpr unsigned long long kMaxMs = 60000;   // closes by itself after this
+inline HANDLE g_ready = nullptr;
+inline RECT g_rect{};
+inline HWND g_owner = nullptr;
+inline constexpr unsigned long long kMaxMs = 60000;
 inline constexpr unsigned long long kBeatMs = 120000;
 
-// The game's own top-level window: this process's visible, unowned window with the largest client area (updateWindowTitle finds it the same way).
 inline HWND gameWindow() {
     struct Ctx { DWORD pid; HWND best; long long area; } ctx{GetCurrentProcessId(), nullptr, 0};
     EnumWindows([](HWND h, LPARAM lp) -> BOOL {
@@ -66,12 +55,12 @@ inline HWND gameWindow() {
 
 inline LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
-        case WM_NCHITTEST: return HTTRANSPARENT;                 // the mouse goes through it
-        case WM_MOUSEACTIVATE: return MA_NOACTIVATE;              // it never takes the focus
-        case WM_ERASEBKGND: return 1;                             // drawn whole in WM_PAINT, no flicker
+        case WM_NCHITTEST: return HTTRANSPARENT;
+        case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+        case WM_ERASEBKGND: return 1;
         case WM_TIMER:
             ++g_frames;
-            if (g_owner) {   // follow the game window: gone -> close; minimised -> the owner hides us; moved or resized -> the same rectangle
+            if (g_owner) {
                 if (!IsWindow(g_owner)) { DestroyWindow(h); return 0; }
                 RECT crc{};
                 if (!IsIconic(g_owner) && GetClientRect(g_owner, &crc) && crc.right - crc.left >= 64 && crc.bottom - crc.top >= 64) {
@@ -99,13 +88,13 @@ inline LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             HBRUSH bg = CreateSolidBrush(RGB(10, 8, 16));
             FillRect(mem, &rc, bg);
             DeleteObject(bg);
-            // the spinner: twelve dots on a circle, the lit one going round
+
             const int cx = W / 2, cy = H / 2 - H / 14, R = (H < W ? H : W) / 14;
             const unsigned step = g_frames.load() % 12;
             for (int i = 0; i < 12; ++i) {
                 const double a = (double)i * 3.14159265358979 / 6.0;
                 const int px = cx + (int)(R * std::sin(a)), py = cy - (int)(R * std::cos(a));
-                const int age = (int)((step + 12 - (unsigned)i) % 12);   // 0 = the lit one, then fading
+                const int age = (int)((step + 12 - (unsigned)i) % 12);
                 const int v = 255 - age * 18;
                 HBRUSH dot = CreateSolidBrush(RGB(v, v, v));
                 HGDIOBJ oldBr = SelectObject(mem, dot);
@@ -116,7 +105,7 @@ inline LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 SelectObject(mem, oldBr);
                 DeleteObject(dot);
             }
-            // the words, and how long it has been
+
             std::wstring txt(g_text.begin(), g_text.end());
             if (g_hold.load()) {
                 txt = g_pausing.load() ? L"Pausing - waiting for this layer to end" : L"Section search";
@@ -184,15 +173,13 @@ inline DWORD WINAPI threadMain(LPVOID) {
 #endif
 
 #ifdef GEODE_IS_ANDROID
-// Android (T295): a black View with a spinner added to the game Activity's content, made and animated on the Android UI thread (a
-// thread the level build does not hold), by a small Java class (src/mod/android/SwitchOverlay.java, embedded as a dex and loaded with
-// InMemoryDexClassLoader). The Activity is found by reflection over the static fields of the game's own classes (no name to guess).
+
 inline std::atomic<bool> g_open{false};
 inline std::atomic<unsigned long long> g_since{0};
 inline jclass g_cls = nullptr;
 inline jmethodID g_mShow = nullptr, g_mUpdate = nullptr, g_mHide = nullptr;
 inline jobject g_activity = nullptr;
-inline int g_javaState = 0;   // 0 not tried, 1 ready, -1 failed (not tried again)
+inline int g_javaState = 0;
 
 inline unsigned long long nowMs() {
     return (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -207,13 +194,12 @@ inline JNIEnv* jenv() {
     return nullptr;
 }
 
-inline bool jclear(JNIEnv* env) {   // true when an exception was pending (and is now cleared)
+inline bool jclear(JNIEnv* env) {
     if (!env->ExceptionCheck()) return false;
     env->ExceptionClear();
     return true;
 }
 
-// The Activity: the first value, in the static fields of these classes, that is an android.app.Activity.
 inline jobject findActivity(JNIEnv* env) {
     jclass actCls = env->FindClass("android/app/Activity");
     jclass clsCls = env->FindClass("java/lang/Class");
@@ -317,14 +303,12 @@ inline std::string holdText() {
 }
 #endif
 
-// Whether this session should show one: on by default for the person's own game, forced with cfg switchoverlay=2 in a worker, off with 0.
 inline bool wanted() {
     if (g_switchOverlay <= 0) return false;
     if (g_switchOverlay >= 2) return true;
     return workerTag() == "local";
 }
 
-// Opened before the level is replaced (main thread). Returns at once if one is up already, the game window is minimised or there is none, or the system will not make it.
 inline void show(const char* what = "Switching level") {
 #ifdef GEODE_IS_WINDOWS
     if (!wanted()) return;
@@ -345,7 +329,7 @@ inline void show(const char* what = "Switching level") {
     HANDLE th = CreateThread(nullptr, 0, threadMain, nullptr, 0, nullptr);
     if (!th) { g_open = false; return; }
     CloseHandle(th);
-    WaitForSingleObject(g_ready, 500);   // on screen before the heavy work starts (not for long: the window is made in a few ms)
+    WaitForSingleObject(g_ready, 500);
 #elif defined(GEODE_IS_ANDROID)
     if (!wanted()) return;
     if (g_open.exchange(true)) { geode::log::info("switch overlay: show asked while one is up"); return; }
@@ -357,7 +341,6 @@ inline void show(const char* what = "Switching level") {
 #endif
 }
 
-// Closed at the first frame of the new layer (main thread); a no-op when none is up.
 inline void hide() {
 #ifdef GEODE_IS_WINDOWS
     g_hold = false;
@@ -370,10 +353,8 @@ inline void hide() {
 #endif
 }
 
-// The section search (T292). Called by the main thread every frame (and once when the search is created) with whether a search is in flight: the window comes up with the first slice, stays up through
-// all of it with no blinking -- a short gap between two searches does not close it, 20 frames without one do -- and goes when the search is over, however it ended (done, dropped, the session over, the level rebuilt).
 inline void secTick(bool inFlight) {
-    if (g_secUserPause) { if (g_hold.load()) hide(); return; }   // the pause menu of a section search is up: no window over it
+    if (g_secUserPause) { if (g_hold.load()) hide(); return; }
 #ifdef GEODE_IS_WINDOWS
     static int s_idle = 0;
     if (!g_hold.load()) {
@@ -383,12 +364,12 @@ inline void secTick(bool inFlight) {
         g_beat = GetTickCount64();
         g_hold = true;
         show("Section search");
-        if (!g_hwnd.load()) g_hold = false;   // none could be made: nothing to hold
+        if (!g_hwnd.load()) g_hold = false;
         return;
     }
     g_beat = GetTickCount64();
     if (inFlight) s_idle = 0;
-    else if (++s_idle > 20) hide();   // hide() also drops the hold
+    else if (++s_idle > 20) hide();
 #elif defined(GEODE_IS_ANDROID)
     static int s_idle = 0;
     static unsigned long long s_upd = 0;
@@ -400,21 +381,19 @@ inline void secTick(bool inFlight) {
         g_beat = now;
         g_hold = true;
         show("Section search");
-        if (!g_open.load()) g_hold = false;   // none could be made: nothing to hold
+        if (!g_open.load()) g_hold = false;
         s_upd = now;
         return;
     }
     g_beat = now;
     if (inFlight) s_idle = 0;
     else if (++s_idle > 20) { hide(); return; }
-    if (now - s_upd >= 250) { s_upd = now; callUpdate(holdText()); }   // the words and a sign of life for the view's own watchdog
+    if (now - s_upd >= 250) { s_upd = now; callUpdate(holdText()); }
 #else
     (void)inFlight;
 #endif
 }
 
-// Called at the top of every GJBaseGameLayer::update: a window is up and a frame has passed with no new PlayLayer::init (the build is over and the new layer has run) -> close it.
-// (A pointer comparison would miss a new layer built at the old one's address.)
 inline void frame() {
 #ifdef GEODE_IS_WINDOWS
     static unsigned s_last = 0;
@@ -431,5 +410,5 @@ inline void frame() {
 #endif
 }
 
-}  // namespace switchoverlay
-}  // namespace p1
+}
+}

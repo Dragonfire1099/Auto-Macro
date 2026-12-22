@@ -1,50 +1,5 @@
 #pragma once
-// ============================================================
-// Where GD's own random numbers can put an Area Move's objects (grouptrace's `env` rows)
-//
-// An Area Move (3006) can give its length, its offset, its move distance, its angle and its
-// x/y moves a variance (the editor's "+-"). The variance is not drawn when the effect runs.
-// Each such value is
-//     base + variance * V[i]
-// where V is GJBaseGameLayer's table at +0x10cc (m_varianceValues, 2000 floats), which
-// GJBaseGameLayer::init fills on every level load from the LCG seed at 0x6c2ef8
-// (V = 2 * (((seed >> 16) & 0x7fff) / 32767) - 1, so every V lies in [-1, 1] and both ends are
-// reachable), and i is the object's own index (the short at +0x3f4) plus a fixed offset per
-// quantity. GameObject::resetObject draws that index again for every object on every attempt,
-// from the seed at 0x6c2ee0. Neither seed is ever reseeded, so where such an object sits
-// depends on how many attempts, and which levels, the game has played before: the same plan
-// flies a slightly different level each time, and a replay on someone else's game flies yet
-// another.
-//
-// Measured on lv22 (2026-09-19/20): the 13 blocks of group 330 (Area Move uid 10705: length
-// 1500 +- 500, direction away from centre group 304, which follows the player; an Edit Area
-// Move sets its distance to 700 +- 150) land up to 278 px apart under three seed states, and a
-// one-session run (lv21 first) moved them by up to 2 px against lv22 alone.
-//
-// No single V is the right one to plan against, so none is used: for every object an Area Move
-// processes, this computes the box its displacement can take over EVERY value of the variances
-// involved, and grouptrace writes that box, marked `env`, in place of the rect. The model treats
-// the box as deadly while the object is enabled (dp's level loader). The box depends only on the
-// trigger, the object's position without its area offset and the effect's centre -- not on V --
-// so the recording, and every decision built on it, is the same whatever the seeds were.
-//
-// The formula is GD's, read from the 2.2081 binary:
-//   processAreaMoveGroupAction 0x22a4d0  filter, distance / angle / x-y, direction, V offsets
-//   resetAreaObjectValues      0x227c30  clears the object's area offset once per frame
-//                                        (stamp obj+0x4e0 against layer+0x3e0)
-//   getAreaObjectValue         0x228070  where the object is inside the area (offset, length)
-//   (leaf)                     0x227b60  clamp((s / L - dz) / (1 - dz), 0, 1)
-//   getEasedAreaValue          0x228260  101-point easing tables at layer+0x3020
-//   moveAreaObject             0x22aab0  applies dy, and dx unless obj+0x2c8
-// Everything is computed right after GD's own resetAreaObjectValues for the object, i.e. from
-// the same state GD reads next, and checked against GD while it runs: the displacement this
-// code predicts from the V actually drawn must be the one GD hands moveAreaObject, and it must
-// lie inside the box. The session line `areaenv:` counts both.
-//
-// Not covered, and counted instead (`unenveloped`): Area Rotate / Area Scale actions with a
-// variance, which move collision boxes through the same table. Advanced Follow reads the table
-// too and is neither covered nor counted.
-// ============================================================
+
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -54,12 +9,10 @@
 
 namespace areaenv {
 
-// ---- raw offsets, 2.2081 (the functions above); the values per platform are in
-// mod/gd_offsets.hpp, where the Windows column is what stood here ----
-constexpr size_t kLayerVar = gdoff::kLayerVarianceValues;          // float[2000]
-constexpr size_t kLayerEase = gdoff::kLayerEnterEasingValues;      // float*, easing tables
-constexpr size_t kLayerGroupDicts = gdoff::kLayerTargetGroupsArray;  // CCArray* of CCDictionary
-// EnterEffectInstance
+constexpr size_t kLayerVar = gdoff::kLayerVarianceValues;
+constexpr size_t kLayerEase = gdoff::kLayerEnterEasingValues;
+constexpr size_t kLayerGroupDicts = gdoff::kLayerTargetGroupsArray;
+
 constexpr size_t kLen = gdoff::kInstLength, kLenV = gdoff::kInstLengthVariance,
                  kOffV = gdoff::kInstOffsetVariance, kOffYV = gdoff::kInstOffsetYVariance,
                  kModFront = gdoff::kInstModFront, kModBack = gdoff::kInstModBack,
@@ -70,7 +23,7 @@ constexpr size_t kLen = gdoff::kInstLength, kLenV = gdoff::kInstLengthVariance,
                  kMoveYV = gdoff::kInstMoveYVariance, kRotV = gdoff::kInstRotateVariance,
                  kScaleXV = gdoff::kInstScaleXVariance, kScaleYV = gdoff::kInstScaleYVariance,
                  kTrigger = gdoff::kInstGameObject, kGroupIndex = gdoff::kInstTargetGroupIndex;
-// EnterEffectObject (the trigger)
+
 constexpr size_t kFixedDir = gdoff::kEnterStartAngle, kDirVec = gdoff::kEnterAnglePosition,
                  kRelative = gdoff::kEnterRelative, kRelFade = gdoff::kEnterRelativeFade,
                  kEaseInType = gdoff::kEnterEasingInType, kEaseInRate = gdoff::kEnterEasingInRate,
@@ -80,15 +33,15 @@ constexpr size_t kFixedDir = gdoff::kEnterStartAngle, kDirVec = gdoff::kEnterAng
                  kEaseOutBuf = gdoff::kEnterEasingOutBuffer, kDirType = gdoff::kEnterDirectionType,
                  kXY = gdoff::kEnterXYMode, kEaseOut = gdoff::kEnterEaseOutEnabled,
                  kInwards = gdoff::kEnterInbound, kSkipParent = gdoff::kEnterDontEditAreaParent;
-// GameObject
+
 constexpr size_t kLockX = gdoff::kObjTempOffsetXRelated, kOffX = gdoff::kObjPositionXOffset,
                  kOffY = gdoff::kObjPositionYOffset, kGroupKey = gdoff::kObjUniqueID,
                  kVarIdx = gdoff::kObjVarianceIndex, kStamp = gdoff::kObjAreaStamp,
                  kMoveSkip = gdoff::kObjAreaMoveSkip;
 #if defined(GEODE_IS_WINDOWS)
-constexpr size_t kPosSlot = gdoff::kObjPositionVtblSlot;   // virtual, the position getAreaObjectValue reads
+constexpr size_t kPosSlot = gdoff::kObjPositionVtblSlot;
 #endif
-// V offsets per quantity (processAreaMoveGroupAction / getAreaObjectValue)
+
 constexpr int kVLen = 0, kVOff = 1, kVOffY = 2, kVMoveX = 8, kVMoveY = 9, kVDist = 10,
               kVAngle = 11;
 
@@ -97,11 +50,6 @@ inline T& fld(const void* p, size_t off) {
     return *reinterpret_cast<T*>(reinterpret_cast<char*>(const_cast<void*>(p)) + off);
 }
 
-// The position GD's area code reads: the object's virtual at +0x4a8, called the way
-// processAreaMoveGroupAction calls it (this in rcx, the result through rdx).
-// On android64 processAreaMoveGroupAction reaches the same position through vtable +0x540,
-// which the Android binary's GameObject vtable resolves to GameObject::getRealPosition(); a
-// named virtual call takes that slot, with the result through x8 as that ABI returns a CCPoint.
 inline cocos2d::CCPoint areaPos(GameObject* o) {
 #if defined(GEODE_IS_WINDOWS)
     using Fn = cocos2d::CCPoint* (*)(GameObject*, cocos2d::CCPoint*);
@@ -125,7 +73,7 @@ inline Range mul(const Range& a, const Range& b) {
     r.add(a.hi * b.hi);
     return r;
 }
-// base + var * v over v in [-1, 1]
+
 inline Range varied(float base, float var) {
     Range r = Range::of(base);
     if (var != 0.f) {
@@ -135,8 +83,6 @@ inline Range varied(float base, float var) {
     return r;
 }
 
-// ---- GD's arithmetic, float for float ----
-// 0x227b60
 inline float leaf(float s, int len, float dz) {
     const float x = s / (float)len;
     const float r = (dz == 0.f) ? x : (x - dz) / (1.f - dz);
@@ -149,11 +95,10 @@ struct Ctx {
     GJBaseGameLayer* l;
     void* inst;
     void* trig;
-    cocos2d::CCPoint p;   // the object, its area offset already cleared for this frame
-    cocos2d::CCPoint c;   // the effect's centre
+    cocos2d::CCPoint p;
+    cocos2d::CCPoint c;
 };
 
-// getAreaObjectValue for chosen values of V[i + kVLen], V[i + kVOff], V[i + kVOffY]
 inline float valueAt(const Ctx& k, float v0, float v1, float v2) {
     const float len = fld<float>(k.inst, kLen), lenV = fld<float>(k.inst, kLenV);
     const float offV = fld<float>(k.inst, kOffV), offYV = fld<float>(k.inst, kOffYV);
@@ -174,8 +119,6 @@ inline float valueAt(const Ctx& k, float v0, float v1, float v2) {
     return u;
 }
 
-// getEasedAreaValue's curve, without its state (which curve an ease-out trigger is on is decided
-// by per-object state the caller supplies; both are evaluated where that matters)
 inline float easeAt(GJBaseGameLayer* l, int buf, int type, float rate, float u) {
     if (buf == -1) return u;
     if (buf == -2) return GameToolbox::getEasedValue(u, type, rate);
@@ -184,25 +127,22 @@ inline float easeAt(GJBaseGameLayer* l, int buf, int type, float rate, float u) 
     return (u - (float)(int)(u * 100.0f) * 0.01f) * (tab[i + 1] - tab[i]) * 100.0f + tab[i];
 }
 
-// ---- session tallies (the `areaenv:` line) ----
-inline long long g_objects = 0;     // objects an Area Move processed
-inline long long g_varying = 0;     // ...whose box has a width
-inline long long g_calls = 0;       // moveAreaObject calls checked
-inline long long g_match = 0, g_miss = 0;     // predicted displacement vs GD's
-inline long long g_outside = 0;     // GD's displacement outside the box
-inline long long g_valueMiss = 0;   // valueAt vs GD's getAreaObjectValue
-inline long long g_offMiss = 0;     // summed applied vs the object's own offset at record time
-inline long long g_rectMiss = 0;    // GD's rect not where position + shape + offset puts it
-inline long long g_compound = 0;    // two varying actions on one object in one frame
-inline long long g_sampled = 0;     // boxes whose easing curve was sampled, not bounded exactly
-inline long long g_degenerate = 0;  // length range reaching 0 -> position range taken as [0,1]
-inline long long g_unenveloped = 0; // Area Rotate / Scale actions with a variance
-inline long long g_rows = 0;        // env rows grouptrace wrote
+inline long long g_objects = 0;
+inline long long g_varying = 0;
+inline long long g_calls = 0;
+inline long long g_match = 0, g_miss = 0;
+inline long long g_outside = 0;
+inline long long g_valueMiss = 0;
+inline long long g_offMiss = 0;
+inline long long g_rectMiss = 0;
+inline long long g_compound = 0;
+inline long long g_sampled = 0;
+inline long long g_degenerate = 0;
+inline long long g_unenveloped = 0;
+inline long long g_rows = 0;
 inline double g_maxErr = 0.0;
 inline std::string g_firstMiss;
-// The solver's kills by these boxes (dp's hazard twins), counted from the level's entry. The box
-// is conservative -- it also closes routes one game's seeds would leave open -- so non-zero means
-// the search was pruned by uncertainty, not only by the level.
+
 inline long long g_killsBase = 0;
 inline long long solverKills() { return ::dpbridge::envKillsTotal() - g_killsBase; }
 
@@ -215,22 +155,15 @@ inline void resetTallies() {
     g_firstMiss.clear();
 }
 
-// Per object: the box of its area displacement for the frame it was last processed in.
 struct Entry {
-    int stamp = INT_MIN;   // obj+0x4e0 when processed; valid while the object still carries it
-    Range bx, by;          // displacement box, summed over the frame's actions
-    double appx = 0, appy = 0;   // what GD applied, summed
+    int stamp = INT_MIN;
+    Range bx, by;
+    double appx = 0, appy = 0;
     bool varies = false;
     int varyingActions = 0;
 };
 inline std::unordered_map<GameObject*, Entry> g_env;
 
-// The object's rect relative to getPosition(), taken while it carries no area offset. The box
-// is built from these and getPosition() -- which an Area Move does not change -- and NOT from
-// the rect GD has now: that rect is a float at the displaced position, so taking the offset
-// back out of it leaves a rounding error of up to half an ulp (0.001 px at x = 16,000) that
-// depends on the offset, i.e. on V. Measured on lv22: 384 of 18,902 box rows differed in the
-// third decimal between lv22 alone and lv22 after lv21 when the box was built that way.
 struct Shape {
     float dx = 0, dy = 0, w = 0, h = 0;
     bool ok = false;
@@ -248,7 +181,6 @@ inline void takeShape(GameObject* o) {
     s.ok = true;
 }
 
-// The action being run (set by the processAreaMoveGroupAction hook), and the object it is on.
 struct Action {
     bool on = false;
     GJBaseGameLayer* l = nullptr;
@@ -258,19 +190,18 @@ struct Action {
     bool targetGroups = false;
 };
 inline Action g_act;
-inline int g_inMove = 0;   // inside moveAreaObject: its own reset call is not a new object
+inline int g_inMove = 0;
 
-// One processed object: what it should do to its targets, checked when the next one starts.
 struct Pending {
     GameObject* parent = nullptr;
-    bool call = false;         // GD should call moveAreaObject with (dx, dy)
+    bool call = false;
     double dx = 0, dy = 0;
-    bool alt = false;          // ease-out: the other curve's answer is also acceptable
+    bool alt = false;
     double dx2 = 0, dy2 = 0;
     Range bx, by;
     bool varies = false;
     std::vector<GameObject*> targets;
-    std::vector<int> seen;     // moveAreaObject calls per target
+    std::vector<int> seen;
 };
 inline Pending g_pend;
 
@@ -291,8 +222,6 @@ inline void noteMiss(const char* what, GameObject* o, double px, double py, doub
     g_firstMiss = b;
 }
 
-// Close the previous object's check: every target got exactly the calls predicted, with the
-// displacement predicted, and inside the box.
 inline void settle() {
     Pending& p = g_pend;
     if (!p.parent) return;
@@ -307,8 +236,6 @@ inline void settle() {
     p = Pending{};
 }
 
-// Called right after GD's resetAreaObjectValues(obj, true) inside processAreaMoveGroupAction:
-// obj is the next object the action processes, in GD's order and after GD's filter.
 inline void onProcessed(GameObject* o) {
     settle();
     const Action& a = g_act;
@@ -318,7 +245,6 @@ inline void onProcessed(GameObject* o) {
     Ctx k{l, a.inst, a.trig, areaPos(o), a.c};
     ++g_objects;
 
-    // --- the answer for the V GD drew ---
     cocos2d::CCPoint cc = a.c;
     bool show = false;
     const float uGame = l->getAreaObjectValue(static_cast<EnterEffectInstance*>(a.inst), o, cc,
@@ -340,7 +266,6 @@ inline void onProcessed(GameObject* o) {
     const float X = fld<float>(a.inst, kMoveX), XV = fld<float>(a.inst, kMoveXV);
     const float Y = fld<float>(a.inst, kMoveY), YV = fld<float>(a.inst, kMoveYV);
 
-    // The direction for the non-x/y modes, and the relative mode's fade (no V in either)
     float dirx = 0.f, diry = 0.f, fade = 1.f;
     if (!xy) {
         if (rel) {
@@ -390,12 +315,11 @@ inline void onProcessed(GameObject* o) {
         }
     }
 
-    // --- the box over every V ---
     const float lenV = fld<float>(a.inst, kLenV), offV = fld<float>(a.inst, kOffV);
     const float offYV = fld<float>(a.inst, kOffYV), len = fld<float>(a.inst, kLen);
     const float dz = fld<float>(a.inst, kDeadzone);
     const int dt = fld<int>(a.trig, kDirType);
-    // position within the area, s
+
     Range sR;
     if (dt == 1 || dt == 2) {
         const double b = (dt == 1) ? (double)k.p.x - k.c.x : (double)k.p.y - k.c.y;
@@ -431,14 +355,13 @@ inline void onProcessed(GameObject* o) {
     Range bx = Range::of(0.0), by = Range::of(0.0);
     if (uR.lo < 1.0) {
         const double uhi = std::min(uR.hi, 1.0);
-        // GD never eases u >= 1 (it does not move the object then, which kR adds below), and a
-        // table read at exactly 1 would step past the curve's last point
+
         const float uTop = std::min((float)uhi, std::nextafter(1.f, 0.f));
         auto easeR = [&](int buf, int type, float rate) {
             Range e = Range::of(easeAt(l, buf, type, rate, (float)uR.lo));
             e.add(easeAt(l, buf, type, rate, uTop));
             if (buf >= 0) {
-                // piecewise linear between the table's points: its extremes are points
+
                 for (int q = (int)std::floor(uR.lo * 100.0) + 1; q < 100 && q * 0.01 < uhi; ++q)
                     e.add(easeAt(l, buf, type, rate, q * 0.01f));
             } else if (buf == -2) {
@@ -455,7 +378,7 @@ inline void onProcessed(GameObject* o) {
             eR.add(e2.hi);
         }
         Range kR{1.0 - eR.hi, 1.0 - eR.lo};
-        if (uR.hi >= 1.0) kR.add(0.0);   // positions where GD does not move it at all
+        if (uR.hi >= 1.0) kR.add(0.0);
         if (xy) {
             bx = mul(kR, varied(X, XV));
             by = mul(kR, varied(Y, YV));
@@ -465,7 +388,7 @@ inline void onProcessed(GameObject* o) {
                 bx = mul(tR, Range::of(dirx));
                 by = mul(tR, Range::of(diry));
             } else {
-                // the angle's arc: cos / sin extremes at its ends and at the axes inside it
+
                 const Range aR = varied(A, AV);
                 const double a0 = (aR.lo - 90.0) * 0.017453292519943295;
                 const double a1 = (aR.hi - 90.0) * 0.017453292519943295;
@@ -487,7 +410,6 @@ inline void onProcessed(GameObject* o) {
     p.bx = bx;
     p.by = by;
 
-    // --- the targets: the object itself, or the members of its group (targetGroups) ---
     if (!a.targetGroups) {
         p.targets.push_back(o);
     } else {
@@ -511,8 +433,7 @@ inline void onProcessed(GameObject* o) {
     p.seen.assign(p.targets.size(), 0);
     if (p.varies) ++g_varying;
     for (GameObject* t : p.targets) {
-        // First time an area reaches it: it has never carried an area offset, so its rect is
-        // its shape (after that, envelope() keeps the shape current)
+
         if (g_shape.find(t) == g_shape.end()) takeShape(t);
         Entry& e = g_env[t];
         const int st = fld<int>(t, kStamp);
@@ -528,7 +449,6 @@ inline void onProcessed(GameObject* o) {
     }
 }
 
-// moveAreaObject(t, dx, dy), inside an Area Move: check it against the pending prediction.
 inline void onMove(GameObject* t, float dx, float dy) {
     Pending& p = g_pend;
     const double ax = fld<char>(t, kLockX) ? 0.0 : (double)dx, ay = (double)dy;
@@ -556,19 +476,15 @@ inline void onMove(GameObject* t, float dx, float dy) {
     }
 }
 
-// For grouptrace: the box the object's rect can be in, when its placement depends on V this
-// frame. (cx, cy, w, h) is the rect GD has now; the result replaces it.
-constexpr double kPad = 0.01;   // float differences between this arithmetic and GD's
+constexpr double kPad = 0.01;
 inline bool envelope(GameObject* o, float& cx, float& cy, float& w, float& h) {
     if (g_env.empty()) return false;
     const auto it = g_env.find(o);
     if (it == g_env.end()) return false;
     const Entry& e = it->second;
-    // GD stamps the object at every reset, including the one that clears it after it leaves
-    // every area, so a stale entry has a different stamp.
+
     if (e.stamp != fld<int>(o, kStamp) || !e.varies) {
-        // Not placed by a variance this frame. Without an area offset on it, its rect is a
-        // clean measurement of its shape (turns and scales by other triggers included).
+
         if (fld<float>(o, kOffX) == 0.f && fld<float>(o, kOffY) == 0.f) takeShape(o);
         return false;
     }
@@ -583,7 +499,7 @@ inline bool envelope(GameObject* o, float& cx, float& cy, float& w, float& h) {
     const Shape& s = sh->second;
     const auto& p = o->getPosition();
     const double bx = (double)p.x + s.dx, by = (double)p.y + s.dy;
-    // The instrument's own check: GD's rect is where position + shape + offset puts it.
+
     if (std::fabs((double)cx - (bx + e.appx)) > 0.01 || std::fabs((double)cy - (by + e.appy)) > 0.01
         || std::fabs(w - s.w) > 0.01 || std::fabs(h - s.h) > 0.01)
         ++g_rectMiss;
@@ -611,4 +527,4 @@ inline std::string summary() {
     return b;
 }
 
-}  // namespace areaenv
+}

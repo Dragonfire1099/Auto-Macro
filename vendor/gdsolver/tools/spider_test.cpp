@@ -1,9 +1,5 @@
-// spider_test: dp/src/dp/spider.hpp (the spider's teleport) and the ground press of upd.hpp, against the game's own pushButton calls (mod cfg btraw=t0,t1 -> btraw.csv).
-//   spider_test <btraw.csv> <objrects.txt> <ctraw.csv> [--from T] [--to T] [--show N] [--verbose]
-// Only the rows of fn 1 (pushButton) whose entry image is a spider. The level's solids and hazards come from objrects.txt (static positions: a moving block is where the dump saw it first), the
-// flying band and the free-mode byte from the nearest row of ctraw.csv of the same run. The exit image is compared word by word, outside the containers btraw keeps apart.
-//   cl /std:c++17 /O2 /EHsc /I dp/src tools/spider_test.cpp
-#include "dp/constants.hpp"   // the dp headers read these globals; constants.hpp comes first, as in dpcore
+
+#include "dp/constants.hpp"
 #include "dp/buttons.hpp"
 #include "dp/upd.hpp"
 
@@ -53,11 +49,10 @@ static Snap parseSnap(const std::string& s) {
     return n;
 }
 
-// bytes that are not physics (the same list as tools/upd_test.cpp)
 static bool ignored(size_t o) {
-    if (o >= 0x998 && o < 0x9a4) return true;          // rand()
-    if (o >= 0x800 && o < 0x808) return true;          // _ftime64
-    if (o >= 0x8c && o < 0xa4) return true;            // colour words
+    if (o >= 0x998 && o < 0x9a4) return true;
+    if (o >= 0x800 && o < 0x808) return true;
+    if (o >= 0x8c && o < 0xa4) return true;
     if (o >= 0x111 && o < 0x11c) return true;
     if (o == 0x14) return true;
     if (o == 0x7ee || o == 0x7ef) return true;
@@ -135,7 +130,7 @@ int main(int argc, char** argv) {
             }
         }
     }
-    // the layer: the flying band and the free-mode byte, by tick (ctraw rows)
+
     std::map<long long, Layer> layers;
     {
         std::ifstream f(argv[3]);

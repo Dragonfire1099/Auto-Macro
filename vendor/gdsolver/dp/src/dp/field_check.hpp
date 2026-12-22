@@ -1,11 +1,5 @@
 #pragma once
-// P9 (restructure draft 7.18 / 7.19): the field-by-field census of "the old tick's field = the field derived from the shadow", every tick (--fieldcheck, default off, observation only).
-//
-// A family (tools/state_families.py: input, collision, ring_pad_orb, portal, band_dash, rotation_frame, world_trigger) registers the names of the State members it derives and a derive function. After a tick the shadow
-// stepped, shadowAdvanceImpl calls run(): the finished state `c` (the old tick's fields, the shadow's where it writes them) is copied, the family's function overwrites the copy's fields with what it derives from the
-// shadow's side (Ctx: the state before the tick, the shadow thread and its world), and the two records (state_serial.hpp) are compared field by field. The counters say, per family and per field, in how many ticks
-// the derived value differed; the first few cases are kept in full. A family whose counters are 0 over the calls that matter is ready for the next step: a flag that skips the old tick's write of those fields.
-// Nothing here changes `c`; with the flag off run() is not called.
+
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -23,16 +17,16 @@ namespace fcheck {
 
 inline bool g_on = false;
 struct Ctx {
-    const State& s;       // the state before the tick
-    const State& c;       // the state after it (the old tick's fields; the shadow's where it writes them)
+    const State& s;
+    const State& c;
     long long t;
-    const void* shadow;   // gdcol::SelfShadow* of the tick (null outside the shadow path)
-    const void* thread;   // gdcol::ShadowThread*
-    int input = 0;        // the plan's input level of this tick (0 / 1)
-    const void* layer = nullptr;   // gdcol::ShadowLayer* the tick ended with (the band family)
-    const State* old = nullptr;    // the old tick's own result, before the shadow wrote anything (the census of what a tick without the old tick would leave)
+    const void* shadow;
+    const void* thread;
+    int input = 0;
+    const void* layer = nullptr;
+    const State* old = nullptr;
 };
-// the byte range of a member inside State (the table's order), taken from a State object
+
 struct MemberRange { size_t off, size; };
 inline const std::vector<MemberRange>& memberRanges() {
     static const std::vector<MemberRange> v = [] {
@@ -45,8 +39,7 @@ inline const std::vector<MemberRange>& memberRanges() {
     }();
     return v;
 }
-// ...and a list of members as byte spans of State, in offset order with neighbours joined: what applyFamilies copies for a family every stepped tick (13 families a tick;
-// looking each member up in the table and calling memcpy for it was most of what a family cost there)
+
 struct Span { uint32_t off, size; };
 inline std::vector<Span> spansOf(const std::vector<size_t>& ks) {
     std::vector<Span> v;
@@ -54,7 +47,7 @@ inline std::vector<Span> spansOf(const std::vector<size_t>& ks) {
     std::sort(v.begin(), v.end(), [](const Span& a, const Span& b) { return a.off < b.off; });
     std::vector<Span> o;
     for (const Span& x : v) {
-        if (!o.empty() && o.back().off + o.back().size >= x.off) { o.back().size = std::max(o.back().off + o.back().size, x.off + x.size) - o.back().off; continue; }   // (joined; a member named twice is one span)
+        if (!o.empty() && o.back().off + o.back().size >= x.off) { o.back().size = std::max(o.back().off + o.back().size, x.off + x.size) - o.back().off; continue; }
         o.push_back(x);
     }
     return o;
@@ -77,13 +70,13 @@ struct Family {
     std::string name;
     std::vector<std::string> fields;
     Derive derive;
-    std::vector<size_t> idx;                              // the fields' indices in stser::fields()
-    std::vector<size_t> extra;                            // members derive writes in its copy besides its own (declareExtraWrites): applyFamilies puts them back
-    std::vector<Span> idxSpans, extraSpans;               // idx and extra as byte spans (spansOf), kept in step with them by registerFamily / declareExtraWrites
+    std::vector<size_t> idx;
+    std::vector<size_t> extra;
+    std::vector<Span> idxSpans, extraSpans;
     std::atomic<long long> ticks{0}, anyDiff{0};
-    std::unique_ptr<std::atomic<long long>[]> diff;       // per field
+    std::unique_ptr<std::atomic<long long>[]> diff;
     std::vector<Example> ex;
-    std::vector<int> exPer;                               // examples kept per field (3)
+    std::vector<int> exPer;
 };
 inline std::vector<std::unique_ptr<Family>>& registry() { static std::vector<std::unique_ptr<Family>> r; return r; }
 inline std::mutex& mu() { static std::mutex m; return m; }
@@ -104,8 +97,7 @@ inline Family* registerFamily(const std::string& name, const std::vector<std::st
     registry().push_back(std::move(f));
     return registry().back().get();
 }
-// A derive that writes members of its copy other than its own fields names them here. applyFamilies keeps one copy for all the families and
-// relies on this list to keep the copy equal to the state between them (--familycopycheck tests the list against a fresh copy a family).
+
 inline void declareExtraWrites(Family* f, const std::vector<std::string>& fields) {
     const auto& all = stser::fields();
     for (const std::string& n : fields) {
@@ -119,8 +111,6 @@ inline void declareExtraWrites(Family* f, const std::vector<std::string>& fields
 
 inline std::string hexOf(const uint8_t* p, size_t n) { static const char* d = "0123456789abcdef"; std::string s; for (size_t i = 0; i < n && i < 32; ++i) { s += d[p[i] >> 4]; s += d[p[i] & 15]; } return s; }
 
-// --fieldcheck-default NAME:f1,f2,...: a "census" family whose derived value is the member's default (State{}): the counts say in how many ticks each member is NOT at its default -- the fields a call never moves
-// need no derivation at all
 inline Family* registerDefaultCensus(const std::string& name, const std::vector<std::string>& fields) {
     Family* f = registerFamily(name, fields, nullptr);
     std::vector<size_t> idx = f->idx;
@@ -131,7 +121,6 @@ inline Family* registerDefaultCensus(const std::string& name, const std::vector<
     return f;
 }
 
-// compare one family's derived copy of c with c
 inline void runFamily(Family& f, const Ctx& cx) {
     State d = cx.c;
     f.derive(cx, d);
@@ -152,9 +141,7 @@ inline void runFamily(Family& f, const Ctx& cx) {
     }
     if (any) ++f.anyDiff;
 }
-// The census of what the old tick moves (State before -> the old tick's result) and what the shadow (and the families' flags) then rewrite (the old tick's result -> the finished state), per member.
-// A member the old tick moves, that no registered family names and that the finished state never differs from the old tick's in, is one nobody else writes: it would stay at its value before the tick.
-// the members shadowAdvanceImpl writes itself (the c.* assignments of writeBody / writeBody2 and the derivations below them), by name
+
 inline bool writtenByShadow(const char* n) { static const char* const k[] = {"xAbs","y","vy","mode","flip","mini","grounded","rot","rev","boost","dashing","dx","dual","y2","vy2","mode2","flip2","mini2","grounded2","rot2","dashing2","rev2","dx2","slRef","slRef2","prevWX","prevWY","trigBtn","onSlope","slopeT","trig","trigT","ctrlT","ctrlT2","gravTouch","lockOff","usedOrb","usedOrbOld","held","jumpBuf","holdDead"}; for (const char* q : k) if (!std::strcmp(q, n)) return true; return false; }
 struct Census { std::unique_ptr<std::atomic<long long>[]> moved, written; size_t n = 0; std::atomic<long long> ticks{0}; };
 inline Census& census() { static Census c; return c; }
@@ -171,16 +158,12 @@ inline void runCensus(const Ctx& cx) {
         if (sb[k].second != sd[k].second || std::memcmp(b.data() + sb[k].first, d.data() + sd[k].first, sb[k].second) != 0) ++C.written[k];
     }
 }
-// --familycopycheck (off): applyFamilies also runs the families the old way (a fresh copy of the state for each) and aborts on the first
-// tick the two results differ in -- the test that every derive writes only its own fields and the ones declareExtraWrites names.
+
 inline bool g_familyCopyCheck = false;
 inline void copyMembers(State& to, const State& from, const std::vector<size_t>& ks) {
     for (size_t k : ks) { const MemberRange& m = memberRanges()[k]; std::memcpy((char*)&to + m.off, (const char*)&from + m.off, m.size); }
 }
-// Lay every registered family's derivation over `c` (the State the tick has so far): each family writes only its own members.
-// One scratch copy for all the families (a State is 736 bytes and there are 13 families: the copy a family was ~11% of a 1-thread step,
-// gd-05 11-13): a family derives into it, its own fields go to `c`, and the other members it wrote (Family::extra) are put back from `c`,
-// so the scratch equals `c` again before the next family -- what a fresh copy a family gave.
+
 inline void applyFamiliesFresh(const Ctx& cx, State& c) {
     for (auto& f : registry()) {
         State d = c;
@@ -189,7 +172,7 @@ inline void applyFamiliesFresh(const Ctx& cx, State& c) {
     }
 }
 inline void applyFamilies(const Ctx& cx, State& c) {
-    std::unique_ptr<State> refP;   // (--familycopycheck only: the State is not built otherwise)
+    std::unique_ptr<State> refP;
     if (g_familyCopyCheck) {
         refP = std::make_unique<State>(c);
         const Ctx rx{cx.s, *refP, cx.t, cx.shadow, cx.thread, cx.input, cx.layer, cx.old};
@@ -201,7 +184,7 @@ inline void applyFamilies(const Ctx& cx, State& c) {
         const float y0 = c.y;
         f->derive(cx, d);
         copySpans(c, d, f->idxSpans);
-        static const char* const envCyTrace = std::getenv("CYTRACE_FILE");   // read once: getenv takes the CRT's environment lock (shadow_step.hpp shDbgUid)
+        static const char* const envCyTrace = std::getenv("CYTRACE_FILE");
         if (c.y != y0 && envCyTrace) { if (std::FILE* lf = std::fopen(envCyTrace, "a")) { std::fprintf(lf, "applyFamilies: family %s moved c.y %.4f -> %.4f (d.y %.4f)\n", f->name.c_str(), (double)y0, (double)c.y, (double)d.y); std::fclose(lf); } }
         copySpans(d, c, f->extraSpans);
     }
@@ -235,7 +218,7 @@ inline void print() {
         }
         if (registry().empty()) std::printf("fieldcheck: no family is registered\n");
         printCensus();
-        if (const char* lp = std::getenv("FIELDCHECK_LOG")) {   // one tab-separated block per process (a harness that discards the stdout sums them): C field moved written covered / F family field diffs / T family ticks
+        if (const char* lp = std::getenv("FIELDCHECK_LOG")) {
             if (std::FILE* lf = std::fopen(lp, "a")) {
                 Census& C = census();
                 std::vector<char> covered(C.n, 0);
@@ -251,5 +234,5 @@ inline void print() {
     }
 }
 
-}  // namespace fcheck
-}  // namespace dp
+}
+}

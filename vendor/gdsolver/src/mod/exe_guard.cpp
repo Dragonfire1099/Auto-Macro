@@ -1,4 +1,4 @@
-// See exe_guard.hpp.
+
 #include "mod/exe_guard.hpp"
 
 #include <algorithm>
@@ -13,21 +13,21 @@ namespace gdsolver::exeguard {
 #ifdef GEODE_IS_WINDOWS
 namespace {
 std::uint32_t stampOf(const wchar_t* module) {
-    HMODULE m = GetModuleHandleW(module);   // nullptr names the executable
+    HMODULE m = GetModuleHandleW(module);
     if (!m) return 0;
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(m);
     if (dos->e_magic != IMAGE_DOS_SIGNATURE) return 0;
     const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(reinterpret_cast<const char*>(m) + dos->e_lfanew);
     return nt->Signature == IMAGE_NT_SIGNATURE ? nt->FileHeader.TimeDateStamp : 0;
 }
-}  // namespace
+}
 #endif
 
 const Verdict& verdict() {
     static const Verdict v = [] {
         Verdict r;
 #if GDSOLVER_EXE_GUARD && defined(GEODE_IS_WINDOWS)
-        // Geode checks supported builds directly. This guard is only needed in forward-compatibility mode.
+
         r.guarded = geode::Loader::get()->isForwardCompatMode();
         if (r.guarded) {
             r.exe = stampOf(nullptr);
@@ -58,11 +58,10 @@ std::string notice() {
     return b;
 }
 
-}  // namespace gdsolver::exeguard
+}
 
 #if GDSOLVER_EXE_GUARD && GEODE_COMP_GD_VERSION >= 22090 && defined(GDSOLVER_GEODE6)
 
-// Geode 6 builds its notifications on GD 2.2091 itself (and keeps them across scenes): no notice of our own.
 $on_mod(Loaded) {
     if (gdsolver::exeguard::allowed()) return;
     geode::log::warn("{}", gdsolver::exeguard::message());
@@ -73,8 +72,6 @@ $on_mod(Loaded) {
 
 namespace {
 
-// Says it on screen, with nothing from the game: cocos2d's own nodes and the sprite frames the game has loaded. A scene change takes a toast with it, so
-// it is put back on the running scene for the first ten seconds after the first scene is up, and the notice goes away by itself.
 class GuardNotice : public cocos2d::CCObject {
 public:
     static void start() {
@@ -111,7 +108,7 @@ private:
     }
 };
 
-}  // namespace
+}
 
 $on_mod(Loaded) {
     if (gdsolver::exeguard::allowed()) return;

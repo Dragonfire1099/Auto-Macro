@@ -1,9 +1,5 @@
-// upd_test: dp/src/dp/upd.hpp (the update phase) against the game's own entry / exit bytes of PlayerObject::update (mod cfg ctupd=t0,t1 -> ctupd.csv).
-//   upd_test <ctupd.csv> [--from T] [--to T] [--verbose] [--show N]
-// Per row the entry image is given to upd::playerUpdate(dt) and the result is compared with the exit image byte by byte, leaving out the fields that are not physics
-// (rand(), the wall clock, the colours / sprite words). A row passes when no compared byte differs. The summary lists the offsets that differ and on how many rows.
-//   cl /std:c++17 /O2 /EHsc /I dp/src tools/upd_test.cpp
-#include "dp/constants.hpp"   // the dp headers read these globals; constants.hpp comes first, as in dpcore
+
+#include "dp/constants.hpp"
 #include "dp/upd.hpp"
 
 #include <algorithm>
@@ -32,17 +28,16 @@ static std::vector<uint8_t> unhex(const std::string& s) {
     return b;
 }
 
-// bytes that are not physics (see upd.hpp's header)
 static bool ignored(size_t o) {
-    if (o >= 0x998 && o < 0x9a4) return true;          // rand()
-    if (o >= 0x800 && o < 0x808) return true;          // _ftime64
-    if (o >= 0x8c && o < 0xa4) return true;            // colour words
+    if (o >= 0x998 && o < 0x9a4) return true;
+    if (o >= 0x800 && o < 0x808) return true;
+    if (o >= 0x8c && o < 0xa4) return true;
     if (o >= 0x111 && o < 0x11c) return true;
-    if (o == 0x14) return true;                         // CCObject word (reference / script bookkeeping)
-    if (o == 0x7ee || o == 0x7ef) return true;          // particle-system on/off flags (update's sprite part)
-    if (o >= 0x1f0 && o < 0x230) return true;          // sprite texture-rect / colour words (robot, spider)
-    if ((o >= 0x148 && o < 0x150) || (o >= 0x1d8 && o < 0x1dc) || (o >= 0xc6c && o < 0xc70)) return true;   // the colour fade update starts with (the first block of update)
-    if (o >= 0x810 && o < 0x818) return true;           // ...and its end time
+    if (o == 0x14) return true;
+    if (o == 0x7ee || o == 0x7ef) return true;
+    if (o >= 0x1f0 && o < 0x230) return true;
+    if ((o >= 0x148 && o < 0x150) || (o >= 0x1d8 && o < 0x1dc) || (o >= 0xc6c && o < 0xc70)) return true;
+    if (o >= 0x810 && o < 0x818) return true;
     return false;
 }
 
@@ -50,7 +45,7 @@ int main(int argc, char** argv) {
     if (argc < 2) { std::fprintf(stderr, "usage: upd_test ctupd.csv [--from T] [--to T] [--verbose]\n"); return 2; }
     long long from = 0, to = 1LL << 60;
     bool verbose = false;
-    std::string rotPath;   // --rot <ctraw.csv of the same run>: the pass's exit of tick T -> upd::updateRotation -> compared with the next update's entry (rotation words only)
+    std::string rotPath;
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--from") from = std::atoll(argv[++i]);

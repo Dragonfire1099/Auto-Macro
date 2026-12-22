@@ -1,29 +1,7 @@
-// XInput hooks: keep worker processes' hands off the physical controller.
-//
-// cocos2d polls the pad every frame whether the window is focused or not
-// (libcocos2d.dll imports XINPUT1_4.dll ordinal 2 = XInputGetState statically and
-// carries a LoadLibrary fallback list xinput1_4/1_3/1_2/1_1/9_1_0 — measured from
-// the 2.2081 binaries, 2026-08-26). With a solve fleet running that is two problems
-// at once: the user's pad input leaks into every background worker, and a worker
-// merely starting up announces itself to the controller stack in the middle of
-// whatever game the user is actually playing.
-//
-// So a worker reports "no controller connected": XInputGetState and
-// XInputGetCapabilities return ERROR_DEVICE_NOT_CONNECTED before cocos ever sees a
-// device. Every DLL of cocos's own fallback list is pre-loaded and hooked, so the
-// lazy dynamic path cannot pick an unhooked copy later. (An instantly-failing
-// GetState is also cheaper than the real one, which is known to be slow for absent
-// pads.)
-//
-// The gate is per process, decided once at mod load: a worker data root
-// (--geode:dominic-cox.auto-macro.data-root=.../worker-N/...) loses the pad, everything else
-// keeps it — the mod merely being loaded must not change human play (the same
-// principle as the recording block, user decision 2026-08-23). The launch argument
-// --geode:dominic-cox.auto-macro.controller=off|on overrides in either direction; a human demo
-// recorded on a pad inside a worker needs controller=on.
+
 #include "mod/config.hpp"
 
-#ifdef GEODE_IS_WINDOWS   // XInput exists only on Windows; the file is empty elsewhere
+#ifdef GEODE_IS_WINDOWS
 
 using namespace p1;
 
@@ -44,13 +22,11 @@ int hookExport(HMODULE mod, const char* dll, const char* func, Detour* detour) {
     return 1;
 }
 
-}  // namespace
+}
 
 $execute {
-    if (!gdsolver::exeguard::allowed()) return;   // not this game build: nothing of the mod's runs (exe_guard.hpp)
-    // The decision needs the data root (worker vs local), which is normally resolved at
-    // MenuLayer. Resolving it here as well is safe: it is idempotent, and everything it
-    // reads (the save dir, the launch arguments) exists before any mod binary loads.
+    if (!gdsolver::exeguard::allowed()) return;
+
     resolveDataDir();
     bool off = workerTag() != "local";
     if (auto arg = Mod::get()->getLaunchArgument("controller")) {
@@ -64,7 +40,7 @@ $execute {
                              "xinput1_1.dll", "xinput9_1_0.dll" }) {
         HMODULE m = GetModuleHandleA(dll);
         if (!m) m = LoadLibraryA(dll);
-        if (!m) continue;  // this Windows does not have that generation — nothing to hook
+        if (!m) continue;
         n += hookExport(m, dll, "XInputGetState", &xinputGetStateOff);
         n += hookExport(m, dll, "XInputGetCapabilities", &xinputGetCapabilitiesOff);
     }
@@ -74,4 +50,4 @@ $execute {
         log::warn("controller: no XInput entry point found — the pad is NOT blocked");
 }
 
-#endif  // GEODE_IS_WINDOWS
+#endif

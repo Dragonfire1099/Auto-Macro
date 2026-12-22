@@ -8,30 +8,8 @@
 
 namespace dp {
 
-// --groups <file>: the MOD's `grouptrace=1` output, `tick,uid,cx,cy,w,h`.
-// Keyed by uid because that is the only identifier both dumps share.
-// --groups can be given more than once, and a later file OVERRIDES an earlier
-// one for as far as it reaches. That is not a convenience -- it is the only way
-// the timeline can be right.
-//
-// The cheap way to record it is one bootstrap pass with an empty plan and
-// `nodeath=1`, which reaches the level end and fires everything that fires off
-// the screen. But not every trigger does: lv19's gate at x=27,705 is opened by
-// the player getting there, and in the bootstrap pass (where the player is dead
-// and falling) it never opens at all. Measured on the two recordings of the
-// same level: the bootstrap has ONE sample for those two blocks, the real
-// replay has 99 each, sliding the 60 px gap open from t=19,606 to t=19,704 --
-// exactly when the player arrives.
-//
-// So the driver records again on every GD replay of its own plan, and that
-// recording wins wherever it reaches (its last tick). Beyond that the bootstrap
-// fills in, and beyond THAT every object holds its last known rect.
 using GroupTimeline = std::unordered_map<int, std::vector<DynSample>>;
 
-// A file's bytes, read in one go. The in-process caches (here, triggers.hpp and cli.hpp) reuse a
-// parse only when the file holds the same bytes as the one it came from, and read the file on every
-// call to find out; read a character at a time (istreambuf_iterator) that read alone was most of a
-// call's preparation on a custom level's 85 MB recording. False when the file cannot be opened.
 inline bool readFileBytes(const std::string& path, std::string& out) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return false;
@@ -44,41 +22,14 @@ inline bool readFileBytes(const std::string& path, std::string& out) {
     return true;
 }
 
-// The uid the level loader gives an object's hazard twin (DynSample::env; the base is in
-// object.hpp, where the kill counter reads it).
 inline int envTwinUid(int uid) { return kEnvTwinUidBase + uid; }
-// `endOut`, when the file carries the trailer the recorder writes (`end,<tick>`),
-// comes back as the tick the RUN reached. That is what the overlay below has to
-// use as the newer recording's reach: its last ROW stops as soon as nothing
-// moves, and the ticks between that and the end of the run are covered by the
-// run just as much (SubZero 4002, measured 2026-09-23). -1 = an older
-// recording without the trailer, where the last row is all there is.
-// The recordings' t=0 on/off (their `init,` lines), by uid, for the objects an activator
-// switches (--activators; the loader reads it). Every recording of a level carries the same
-// snapshot -- it is taken right after the game's reset, before anything the run did -- so the
-// first one that has it is enough. Empty when none does.
+
 inline std::unordered_map<int, uint8_t> g_groupInit;
-// --bootauto (ON since 2026-10-24; --no-bootauto is the off arm): a recording the loop left out of the layers because it was made on another clock than the live record (the mod's groupsretime)
-// still has the whole level's moving geometry in it, and an object that only an x-crossing trigger moves is placed from it at the model's OWN crossing
-// tick (the autonomous re-timing), whatever clock the recording was made on. --groupsauto <file> names such a recording (weakest first, the later wins);
-// the layers loader parses it with the others and keeps it apart (groupLayersFor), and the level loader reads it for an autonomously moved object that the
-// layered record holds at rest (level_loader.hpp).
-// Why another clock does not matter for these objects: the rows are read at the tick the MODEL's own x crosses the trigger (the autonomous re-timing: shift =
-// the model's fire tick - the recording's first change), never at the recording's tick. Measured on a long custom level's run (its second iteration): the recording's
-// x=24,645 crossing is at t=19,186, the plan's at 17,671 (the two routes took different speed-portal lanes before it); the saw's rows are read 1,516 ticks
-// earlier and the model kills it at t=18,235, the tick GD did. One example, and it does not cover a speed change BETWEEN two triggers of one object: that is
-// one shift for the object, as for every recording the model re-times (here both runs crossed x=24,645..24,855 at the same speed, 108 and 107 ticks).
-// Cold rule: the recording is this same run's own no-death pass (startBootstrapRecord), not a previous run's.
+
 inline bool g_bootAuto = true;
 inline std::vector<std::string> g_groupAutoPaths;
 inline std::vector<const std::unordered_map<int, std::vector<DynSample>>*> g_groupAutoTL;
 
-// sscanf's %d and %f, one field at a time, on a recording held in memory. The reader was
-// getline + sscanf("%d,%d,%f,%f,%f,%f,%d,%f,%d"), and on a custom level's 1.5M-row recording that
-// was over two seconds of every call that found a recording changed (a custom level, measured 2026-09-30).
-// These read the same text the same way: blanks before a number are skipped, the comma after it
-// must follow directly, and the first field that does not convert ends the line with the count so
-// far -- so a line cut off mid-write still loads or is skipped exactly as before.
 namespace groupscan {
 
 inline bool blank(char c) {
@@ -100,11 +51,6 @@ inline bool scanInt(const char*& p, const char* e, int& out) {
     return true;
 }
 
-// A plain decimal (the recorder writes %.3f) is m / 10^k with m below 2^53: the quotient of two
-// exact doubles is the correctly rounded double, and with at most 8 fractional digits a value that
-// is not a float's rounding midpoint cannot be within half a double ulp of one, so narrowing it
-// gives the correctly rounded float -- the value %f produces. Anything else (an exponent, inf, nan,
-// hex, more digits) goes to strtof, the C library's own reading of the same grammar.
 inline bool scanFloat(const char*& p, const char* e, float& out) {
     static const double kPow10[] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8};
     const char* q = p;
@@ -128,7 +74,7 @@ inline bool scanFloat(const char*& p, const char* e, float& out) {
         p = q;
         return true;
     }
-    // strtof skips blanks itself, and from the line's end that would read the next line's number.
+
     if (s >= e) return false;
     char* end = nullptr;
     const float v = std::strtof(s, &end);
@@ -138,26 +84,17 @@ inline bool scanFloat(const char*& p, const char* e, float& out) {
     return true;
 }
 
-// A literal in the format: must be the very next character.
 inline bool scanChar(const char*& p, const char* e, char c) {
     if (p >= e || *p != c) return false;
     ++p;
     return true;
 }
 
-}  // namespace groupscan
+}
 
-// `initOut`, when given, receives the `init,<uid>,<on>` lines: each tracked object's on/off as
-// the game's reset left it, before the first update (the mod's grouptrace::snapshotInit) -- the
-// t=0 an object's switches (OnEvent) are applied to. A recording made before those lines existed
-// leaves it empty. Without `initOut` the lines are skipped, as they always were.
-// `bytes` is the whole file; `path` only names it in the line this prints.
-// The rows of one recording, a line at a time: `line` takes one line as getline on a text-mode stream gives it
-// (split at '\n', a '\r' before it dropped), the header NOT included. The whole-bytes reader and the file
-// streamer below feed the same lines to the same code, so they build the same timeline.
 struct GroupRowParser {
     GroupTimeline g;
-    std::vector<int> order;   // the uids in the order their first row came: the order a table that adds to a parse has to insert in to iterate as a whole parse does
+    std::vector<int> order;
     long long rows = 0;
     long long* endOut;
     std::unordered_map<int, uint8_t>* initOut;
@@ -169,12 +106,7 @@ struct GroupRowParser {
         using namespace groupscan;
         int t = 0, uid = 0, on = 1, env = 0;
         float cx = 0, cy = 0, w = 0, h = 0, rot = 0;
-        // a run that is cut off mid-write leaves one short line; skip it.
-        // `on` and `rot` are optional so a trace recorded before those columns
-        // existed still loads (as "always there, never turned", which is what it
-        // used to mean). `env` is written only on the rows that have it (the box
-        // GD's random numbers can put the object in, DynSample::env), always
-        // after a `rot`.
+
         const size_t len = (size_t)(e - b);
         if (len >= 4 && !std::memcmp(b, "end,", 4)) {
             if (endOut) *endOut = std::atoll(std::string(b + 4, e).c_str());
@@ -209,7 +141,7 @@ struct GroupRowParser {
         for (auto& kv : g) {
             std::sort(kv.second.begin(), kv.second.end(),
                       [](const DynSample& a, const DynSample& b2) { return a.t < b2.t; });
-            kv.second.shrink_to_fit();   // push_back growth leaves up to a half again unused; at 113 million rows that is gigabytes
+            kv.second.shrink_to_fit();
         }
         std::printf("groups: %lld samples for %zu objects (%s)\n", rows, g.size(),
                     path.c_str());
@@ -223,7 +155,7 @@ inline GroupTimeline parseGroupTimeline(const std::string& bytes, const std::str
     GroupRowParser P(endOut, initOut);
     const char* p = bytes.data();
     const char* const end = p + bytes.size();
-    // Lines as getline on a text-mode stream gives them: split at '\n', a '\r' before it dropped.
+
     auto nextLine = [&](const char*& b, const char*& e) {
         if (p >= end) return false;
         b = p;
@@ -235,14 +167,11 @@ inline GroupTimeline parseGroupTimeline(const std::string& bytes, const std::str
     };
     const char* b = nullptr;
     const char* e = nullptr;
-    nextLine(b, e);   // header
+    nextLine(b, e);
     while (nextLine(b, e)) P.line(b, e);
     return P.finish(path);
 }
 
-// The same timeline, read from the file in chunks of kGroupChunk bytes: the recording of a long level is 6 GB of text,
-// and holding it whole next to the parse doubled the process's peak. False (nothing parsed, nothing printed but the
-// complaint) when the file cannot be opened, as loadGroupTimeline answers.
 constexpr size_t kGroupChunk = 32u << 20;
 inline bool parseGroupTimelineFile(const std::string& path, GroupTimeline& out, long long* endOut = nullptr,
                                    std::unordered_map<int, uint8_t>* initOut = nullptr) {
@@ -257,8 +186,8 @@ inline bool parseGroupTimelineFile(const std::string& path, GroupTimeline& out, 
     GroupRowParser P(endOut, initOut);
     std::string buf;
     buf.resize(kGroupChunk);
-    size_t have = 0;         // bytes of an unfinished line carried at the front of buf
-    bool header = true;      // the first line of the file
+    size_t have = 0;
+    bool header = true;
     auto lines = [&](const char* s, const char* const end) {
         while (s < end) {
             const char* nl = static_cast<const char*>(std::memchr(s, '\n', (size_t)(end - s)));
@@ -280,7 +209,7 @@ inline bool parseGroupTimelineFile(const std::string& path, GroupTimeline& out, 
         if (!eof) {
             const char* nl = nullptr;
             for (size_t i = total; i > 0; --i) if (buf[i - 1] == '\n') { nl = &buf[i - 1]; break; }
-            if (!nl) { buf.resize(buf.size() * 2); have = total; continue; }   // one line longer than the chunk
+            if (!nl) { buf.resize(buf.size() * 2); have = total; continue; }
             cut = (size_t)(nl - buf.data()) + 1;
         }
         lines(buf.data(), buf.data() + cut);
@@ -292,35 +221,17 @@ inline bool parseGroupTimelineFile(const std::string& path, GroupTimeline& out, 
     return true;
 }
 
-// ---- the differential parse (the loop's recording grows by appending) ----
-//
-// The mod rewrites dp_groups.txt every round it records a replay, and the file of the next round is the last one up to where the new flight parts from the old
-// one, then other rows: the recorder writes ticks in order, the game's moving geometry is deterministic, and the loop's next flight starts from an anchor a few
-// ticks to a few thousand before the last one's death, so every row before that anchor's tick is the same row and the old file's last stretch is not.
-// Measured on a large custom level (gsqhrpd2b cold, 2026-11-23, 14 generations): the groups part of a call's preparation was 243 s of a 2,334 s cold, every
-// generation parsed from its first byte (the first version of this, which needed the new file to begin with the whole old file, was used 4 times of 14: the
-// others part from the old file a little before its end). At the two generations written at the deaths t=4046 and t=18765 (158,638,514 and 3,314,273,004
-// bytes) the first is, byte for byte, the first 158,638,505 bytes of the second.
-//
-// A parse keeps, beside its rows, one mark per tick (the file offset where the tick's lines begin and a 128-bit hash of the bytes before it) and the order the uids
-// first appeared in. The next generation of the same path is read once: its bytes are hashed up to each of the old marks in turn, the last mark at which the two
-// hashes are the same is where the files part, the old rows of ticks before it stand, the old rows from it on are dropped, and the new file is parsed from there.
-// When nothing holds (the first tick differs), or an appended row could not be where a whole parse would put it, the whole file is parsed, as before.
-// The table is built in the order a whole parse would build it (the uids by their first row in the new file), so it iterates the same.
-// The hash is not cryptographic (two 64-bit lanes over 8-byte words, a different multiplier each): a prefix that differs from the old one and still hashes equal
-// has a chance of about 2^-128 per mark and is taken to be none, the way a file signature is taken; DP_GROUPCHECK=1 builds the timeline again from nothing
-// and compares it row for row.
 struct PrefixHash {
     uint64_t a = 0x9E3779B97F4A7C15ULL, b = 0xC2B2AE3D27D4EB4FULL;
     uint64_t len = 0;
     unsigned char tail[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-    unsigned tn = 0;   // bytes in `tail`, 0..7
+    unsigned tn = 0;
     static uint64_t rotl(uint64_t x, int r) { return (x << r) | (x >> (64 - r)); }
     void word(uint64_t w) {
         a = rotl((a ^ w) * 0x9E3779B97F4A7C15ULL, 31) * 0xC2B2AE3D27D4EB4FULL;
         b = rotl(b + w * 0x165667B19E3779F9ULL, 27) * 0x85EBCA77C2B2AE63ULL;
     }
-    // the same value whatever the pieces the bytes come in
+
     void update(const char* p, size_t n) {
         len += n;
         if (tn) {
@@ -345,33 +256,24 @@ struct PrefixHash {
     }
 };
 
-// One tick of the file: where its first row begins and what the bytes before that hash to. The rows of a recording come in tick order, so "the old file
-// and the new one agree up to this mark" says which old rows are still the new file's rows.
 struct TickMark {
     int tick = 0;
     uint64_t off = 0;
     PrefixHash h;
 };
 
-// What a parse of one recording keeps so the next generation of the file can be read as an addition to it.
 struct GroupParseMeta {
     bool valid = false;
-    long long rows = 0;         // rows in the parse
-    long long endIn = -1;       // the last `end,<tick>` that is not part of the trailer (a mid-file one), -1 = none
-    uint64_t pfxBytes = 0;      // the file's bytes before its trailer
-    PrefixHash pfx;             // ...and their hash
-    bool dupFree = false;       // no uid has two rows on one tick: an unstable sort of a longer vector could order those differently
-    bool sorted = false;        // the rows' ticks never go back (the marks are then in order, and a tick's rows are one run of lines)
-    std::vector<TickMark> marks;   // one per tick that has rows, in file order
-    std::vector<int> order;     // the uids in the order their first row came (the insertion order of the table)
+    long long rows = 0;
+    long long endIn = -1;
+    uint64_t pfxBytes = 0;
+    PrefixHash pfx;
+    bool dupFree = false;
+    bool sorted = false;
+    std::vector<TickMark> marks;
+    std::vector<int> order;
 };
 
-// parseGroupTimelineFile, keeping `meta`. With `base` (the cached timeline of an earlier generation of this path, whose meta is `baseMeta` and whose init
-// lines are `baseInit`), the file is read as a continuation of it: the new file is read once and hashed, the last tick mark of the old parse at which the two
-// files still hash the same is where they part (or the end of the old rows, when they never do), the old rows of earlier ticks stand, those from that tick on are
-// dropped, and the new file is parsed from there. `out` is then `*base` cut and extended, and the function returns 1 (`*base` is moved from only in that case).
-// Returns 0 for a whole parse (no base, or nothing of it held: `*base` is untouched), -1 when the file cannot be opened. What it prints is the line
-// parseGroupTimelineFile prints. keptBytes / parsedBytes: the old file's bytes the rows of which were kept, and the bytes parsed.
 inline int parseGroupTimelineFileMeta(const std::string& path, GroupTimeline& out, long long* endOut,
                                       std::unordered_map<int, uint8_t>* initOut, GroupParseMeta& meta,
                                       GroupTimeline* base = nullptr, const GroupParseMeta* baseMeta = nullptr,
@@ -390,16 +292,14 @@ inline int parseGroupTimelineFileMeta(const std::string& path, GroupTimeline& ou
     std::string buf;
     buf.resize(kGroupChunk);
     PrefixHash h;
-    uint64_t resumeOff = 0;                 // where the parse of this read begins (0: the file's start)
-    int resumeTick = std::numeric_limits<int>::max();   // the old rows of ticks from here on are dropped
-    size_t keepMarks = 0;                   // the old marks that stand (those before the resume point)
-    bool fullKeep = false;                  // the old parse stands whole, the new rows come after it
+    uint64_t resumeOff = 0;
+    int resumeTick = std::numeric_limits<int>::max();
+    size_t keepMarks = 0;
+    bool fullKeep = false;
     const bool tryInc = base && baseMeta && baseMeta->valid && baseMeta->dupFree && baseMeta->sorted && baseMeta->pfxBytes > 0
                         && !baseMeta->marks.empty();
     if (tryInc) {
-        // The new file's bytes are fed to the hash up to each mark's offset in turn (pieces that are multiples of 8, so the hash does not depend on where a
-        // piece ends) and compared with the hash the old parse had there. The first mark that differs says the files part somewhere before it; the one
-        // before it is the last place they are known to agree.
+
         const std::vector<TickMark>& mk = baseMeta->marks;
         uint64_t pos = 0;
         auto feedTo = [&](uint64_t target) {
@@ -418,11 +318,11 @@ inline int parseGroupTimelineFileMeta(const std::string& path, GroupTimeline& ou
             if (!feedTo(mk[j].off) || !h.same(mk[j].h)) { allMarks = false; break; }
         }
         if (allMarks) {
-            if (feedTo(baseMeta->pfxBytes) && h.same(baseMeta->pfx)) {   // the whole old file: its trailer's start is where they part (or never)
+            if (feedTo(baseMeta->pfxBytes) && h.same(baseMeta->pfx)) {
                 resumeOff = baseMeta->pfxBytes;
                 keepMarks = mk.size();
                 fullKeep = true;
-            } else if (!mk.empty()) {   // they part inside the last tick's lines
+            } else if (!mk.empty()) {
                 resumeOff = mk.back().off;
                 resumeTick = mk.back().tick;
                 keepMarks = mk.size() - 1;
@@ -434,7 +334,7 @@ inline int parseGroupTimelineFileMeta(const std::string& path, GroupTimeline& ou
             keepMarks = j - 1;
             h = mk[j - 1].h;
         }
-        // a mid-file `end,` line of the old file would be lost with the rows after the resume point
+
         if (resumeOff > 0 && !fullKeep && baseMeta->endIn >= 0) resumeOff = 0;
         in.clear();
         if (resumeOff > 0) in.seekg((std::streamoff)resumeOff, std::ios::beg);
@@ -447,10 +347,10 @@ inline int parseGroupTimelineFileMeta(const std::string& path, GroupTimeline& ou
     bool haveSnap = false;
     PrefixHash snap;
     uint64_t snapOff = 0;
-    uint64_t off = resumeOff;     // the file offset of buf[0]
-    size_t have = 0;              // bytes of an unfinished line carried at the front of buf
-    bool header = !inc;           // the first line of the file
-    const char* hp = nullptr;     // the start of the bytes of the current piece not yet in `h`
+    uint64_t off = resumeOff;
+    size_t have = 0;
+    bool header = !inc;
+    const char* hp = nullptr;
     std::vector<TickMark> marks;
     bool sorted = true;
     int lastTick = inc && keepMarks > 0 ? baseMeta->marks[keepMarks - 1].tick : std::numeric_limits<int>::min();
@@ -469,7 +369,7 @@ inline int parseGroupTimelineFileMeta(const std::string& path, GroupTimeline& ou
                 const size_t len = (size_t)(le - s);
                 const bool isEnd = len >= 4 && !std::memcmp(s, "end,", 4);
                 if (isEnd) {
-                    if (!haveSnap) {   // the first line of a trailer: the prefix ends here
+                    if (!haveSnap) {
                         h.update(hp, (size_t)(s - hp));
                         hp = s;
                         snap = h;
@@ -478,11 +378,11 @@ inline int parseGroupTimelineFileMeta(const std::string& path, GroupTimeline& ou
                     }
                     lastEnd = std::atoll(std::string(s + 4, le).c_str());
                 } else {
-                    if (haveSnap) {   // rows after an end line: it was not a trailer
+                    if (haveSnap) {
                         haveSnap = false;
                         endIn = lastEnd;
                     }
-                    if (len >= 5 && std::memcmp(s, "init,", 5) != 0) {   // a row's tick: a mark where a new tick's lines begin
+                    if (len >= 5 && std::memcmp(s, "init,", 5) != 0) {
                         const char* q = s;
                         int t = 0;
                         if (groupscan::scanInt(q, le, t) && q < le && *q == ',') {
@@ -516,7 +416,7 @@ inline int parseGroupTimelineFileMeta(const std::string& path, GroupTimeline& ou
         if (!eof) {
             const char* nl = nullptr;
             for (size_t i = total; i > 0; --i) if (buf[i - 1] == '\n') { nl = &buf[i - 1]; break; }
-            if (!nl) { buf.resize(buf.size() * 2); have = total; continue; }   // one line longer than the chunk
+            if (!nl) { buf.resize(buf.size() * 2); have = total; continue; }
             cut = (size_t)(nl - buf.data()) + 1;
         }
         lines(buf.data(), buf.data() + cut);
@@ -527,7 +427,7 @@ inline int parseGroupTimelineFileMeta(const std::string& path, GroupTimeline& ou
         if (have) std::memmove(&buf[0], &buf[cut], have);
         if (eof) break;
     }
-    // the rows of this read, sorted as a whole parse sorts them, and a check that they can be put behind the old ones
+
     bool dupFree = true;
     GroupTimeline tailG = std::move(P.g);
     for (auto& kv : tailG) {
@@ -539,7 +439,7 @@ inline int parseGroupTimelineFileMeta(const std::string& path, GroupTimeline& ou
     long long rows = P.rows;
     std::vector<int> order;
     if (inc) {
-        // the old rows of ticks before the resume tick, the uids in the order they first appeared (a whole parse's insertion history)
+
         GroupTimeline kept;
         order.reserve(baseMeta->order.size() + P.order.size());
         long long keptRows = 0;
@@ -562,12 +462,12 @@ inline int parseGroupTimelineFileMeta(const std::string& path, GroupTimeline& ou
             const auto d = kept.find(kv.first);
             if (d != kept.end() && !d->second.empty() && !(kv.second.front().t > d->second.back().t)) ok = false;
         }
-        if (!ok) {   // a row that would not sort behind the old ones, two on one tick, ticks that go back: parse the whole file
+        if (!ok) {
             in.close();
             return parseGroupTimelineFileMeta(path, out, endOut, initOut, meta, nullptr, nullptr, nullptr, -1,
                                               keptBytes, parsedBytes);
         }
-        // (`*base` has been cut and emptied of what moved: it is not used again by the caller on a return of 1)
+
         out = std::move(kept);
         for (int uid : P.order) {
             std::vector<DynSample>& src = tailG[uid];
@@ -577,7 +477,7 @@ inline int parseGroupTimelineFileMeta(const std::string& path, GroupTimeline& ou
             d->second.insert(d->second.end(), src.begin(), src.end());
         }
         rows += keptRows;
-        if (initOut) {   // the old init lines, then this read's over them, as one parse of the file would apply them
+        if (initOut) {
             std::unordered_map<int, uint8_t> in2 = baseInit ? *baseInit : std::unordered_map<int, uint8_t>{};
             for (const auto& kv : *initOut) in2[kv.first] = kv.second;
             *initOut = std::move(in2);
@@ -589,8 +489,8 @@ inline int parseGroupTimelineFileMeta(const std::string& path, GroupTimeline& ou
         meta.marks.insert(meta.marks.end(), marks.begin(), marks.end());
     } else {
         order = std::move(P.order);
-        out = std::move(tailG);   // the table itself, as GroupRowParser::finish hands it back
-        for (auto& kv : out) kv.second.shrink_to_fit();   // (sorted above)
+        out = std::move(tailG);
+        for (auto& kv : out) kv.second.shrink_to_fit();
         if (endOut) *endOut = tailEnd;
         if (keptBytes) *keptBytes = 0;
         if (parsedBytes) *parsedBytes = off;
@@ -625,46 +525,13 @@ inline GroupTimeline loadGroupTimeline(const std::string& path,
     return parseGroupTimeline(bytes, path, endOut, initOut);
 }
 
-// The last tick the --groups recordings cover (the largest `end,<tick>` trailer among the
-// files; -1 = no trailer, or no recording). Read by --ridebox to tell a ride the recording
-// saw end from one it was still inside when it stopped.
 inline long long g_groupsEndT = -1;
 
-// Bootstrap re-timing: an object that is still MOVING where the live recording ends
-// continues on the bootstrap's rows, and those are on the bootstrap run's
-// timeline, not this one's. The bootstrap (empty plan, nodeath) reaches each
-// trigger's x a little later than a real run, and the lag grows along the level.
-// Measured on lv21 (2026-09-22, cold it 2, live recording ending at t=11,033):
-// aligning the two recordings object by object gives a shift of 1-3 ticks up to
-// t=3,000, 5-6 over 3,000-8,000 and 8 over 10,000-11,033 (35 of 35 moving
-// objects, residual < 0.05 px). For the rotating bar at x 14,355 (group 97, a
-// rotate with no move, which rotsplit leaves on its recording) the seam puts the
-// bar 8 ticks back on t=11,034: the model flies through a gap that GD has
-// already closed, and GD kills the same plan four times (uid 14623 at t=11,033).
-// Shifting the bootstrap's rows by those 8 ticks makes the same call end at
-// t=11,033 as GD does.
-//
-// So: for an object that moves in the last kBootAlignWin ticks of the live
-// recording, find the shift at which the bootstrap's rows reproduce the live
-// ones there, and join the bootstrap on at that shift. An object that is at rest
-// at the seam is left as it was -- its next motion starts on a trigger, and the
-// trigger's anchor already re-times that (AutoTrig).
-//
-// On by default since the 22-level colds with it (2026-09-22): coin off changed
-// lv21 alone (12 -> 8 iterations, the other 21 levels' [fp] identical), and coin
-// on likewise (lv21 14 -> 5, every level 3/3). Always on since the 0.2.0 flag
-// clean-up (it was --bootretime).
-constexpr int kBootAlignWin = 60;      // ticks before the seam that are compared
+constexpr int kBootAlignWin = 60;
 constexpr int kBootAlignMaxShift = 240;
-constexpr double kBootAlignMinTravel = 3.0;   // px inside the window
-constexpr double kBootAlignTol = 0.05;        // px, mean |dcx| + |dcy|
+constexpr double kBootAlignMinTravel = 3.0;
+constexpr double kBootAlignTol = 0.05;
 
-// The shift s (bootstrap tick = live tick + s) at which `boot` reproduces the
-// last kBootAlignWin ticks of `live`, or 0 when there is none or it is not clear.
-// For the report only: *moving says the object was scored at all, *bestErr is
-// the best mean error found and *nFit how many shifts came under the tolerance
-// (the nearest of them is the one taken; more than one would be a periodic
-// motion matching itself, which is not yet a reason to refuse).
 inline int bootAlignShift(const std::vector<DynSample>& live,
                           const std::vector<DynSample>& boot, int cover,
                           bool* moving = nullptr, double* bestErrOut = nullptr,
@@ -687,8 +554,7 @@ inline int bootAlignShift(const std::vector<DynSample>& live,
     };
     int best = 0;
     double bestErr = 1e18;
-    // Nearest shift first, so a periodic motion (a two-turn rotate passes every
-    // point twice) keeps the smallest shift that fits.
+
     for (int k = 0; k <= 2 * kBootAlignMaxShift; ++k) {
         const int s = (k & 1) ? (k + 1) / 2 : -(k / 2);
         double err = 0.0;
@@ -699,7 +565,7 @@ inline int bootAlignShift(const std::vector<DynSample>& live,
             err += std::fabs((double)b->cx - w->cx) + std::fabs((double)b->cy - w->cy);
             ++n;
         }
-        if (n * 5 < win.size() * 4) continue;    // at least 80% of the window
+        if (n * 5 < win.size() * 4) continue;
         err /= (double)n;
         if (err < kBootAlignTol && nFit) ++*nFit;
         if (err < bestErr - 1e-9) { bestErr = err; best = s; }
@@ -708,59 +574,23 @@ inline int bootAlignShift(const std::vector<DynSample>& live,
     return bestErr < kBootAlignTol ? best : 0;
 }
 
-// --groupholddeath: the LAST --groups file ended on a death, so its last row
-// holds for one tick before the recordings under it take over. The producer
-// says so, not dp: the mod appends the flag only when it passes the live
-// recording, which it writes only after a replay died (harvestGroups), and that
-// file is always the last overlay. The hold is tied to a death-terminated recording
-// rather than applied to every overlay (an earlier form held every overlay's last row for a
-// number of ticks; it is gone).
-//
-// Why a tick: the live recording stops on the tick GD killed the player, and dp
-// decides that kill on its NEXT row, which otherwise comes from the recording
-// underneath. Measured on lv20 (2026-09-22, cold it 12, anchor t=16,771): spike
-// uid13068 is at x 24,356.64 with on=1 on the live recording's last row
-// (t=16,777) and at x 27,399.96 with on=0 in the bootstrap, so the model plans
-// through, and GD kills that plan at t=16,777. Holding the last row one tick,
-// the same call plans a different branch, and that branch runs past 16,777 in
-// GD (to 17,075, the next place on the list). An object the bootstrap re-timing
-// has joined on is not held: its next row is the bootstrap's own continuation.
 inline bool g_groupHoldDeath = false;
-// --seamkeepon (default off): where a recording is laid over an older one, an object the overriding recording left SWITCHED (on/off differing from
-// what the older recording had it at the seam) stands as the overriding one left it past the seam, until the older recording switches it itself.
-// Without it the rows past the seam are the older recording's with ITS on/off, a world in which the plan never did what switched the object: the
-// object is off up to the seam and on again the tick after - a custom level's spike a toggle ring and a toggle trigger had switched off by t=754
-// stands again at t=812, a tick past the live recording's end at 808, and kills a plan the game lives through (the same plan lives to t=836 in the
-// game). The object's on/off is still what the recorded run did, as it already is up to the seam; the chain that switches it (the ring a state may
-// not have pressed) is not modelled here, only its consequence is carried over the seam.
+
 inline bool g_seamKeepOn = false;
 
-// `over` wins for every tick it covers; `base` supplies the rest. `deathEnd`
-// says `over` ended on a death (--groupholddeath). `report`, when given, receives the lines this
-// prints instead of stdout (cli.hpp's layer cache replays them on a hit).
-// What an overlay replaced in `base`, one entry per uid it wrote, in the order it wrote them. Undone
-// last to first, it gives `base` back as it was -- so the layer cache can keep the bottom recording's
-// rows only once, in the merged timeline, instead of once parsed and once merged (undoGroupOverlay).
-// The overlay keeps of the base rows only those after the overriding recording ends, so the entry
-// holds what it dropped (`head`, the base rows up to there, as they were) and how to read the rest back
-// off the merged rows: the merged rows after the overriding recording's own (`nOver` of them) are the
-// base rows shifted back by `shift` ticks. That is a few percent of the base, not all of it.
-// When the dropped rows are many (a custom level's bottom recording is gigabytes of them) they go to a
-// file of our own (UndoSpill) instead of staying in memory, each entry remembering where and a sum of
-// the bytes it wrote; the read back checks both.
 struct GroupOverlayUndo {
     int uid = 0;
-    bool had = false;       // the uid was in `base` before (else the overlay added it)
-    int nOver = 0;          // the overriding recording's rows, which lead the merged rows
-    int shift = 0;          // the re-timing shift the base rows were joined on at
+    bool had = false;
+    int nOver = 0;
+    int shift = 0;
     std::vector<DynSample> head;
-    long long spillOff = -1;   // >= 0: `head` is in the spill file, spillN rows from this byte
+    long long spillOff = -1;
     size_t spillN = 0;
     unsigned long long spillSum = 0;
-    int ovrN = 0;              // --seamkeepon: this many of the merged rows after the overriding recording's got the overriding recording's on/off,
-    uint8_t ovrOn = 1;         // ...in place of this one (the older recording's), which the undo puts back
+    int ovrN = 0;
+    uint8_t ovrOn = 1;
 };
-// A 64-bit sum of the bytes of `n` rows (eight at a time).
+
 inline unsigned long long rowsSum(const DynSample* p, size_t n) {
     const unsigned char* b = reinterpret_cast<const unsigned char*>(p);
     const size_t bytes = n * sizeof(DynSample);
@@ -775,16 +605,14 @@ inline unsigned long long rowsSum(const DynSample* p, size_t n) {
     for (; i < bytes; ++i) h = (h ^ b[i]) * 1099511628211ULL;
     return h;
 }
-// The spill file of one cached timeline: a temp file this process makes and removes, written once
-// and read back only by the undo that wrote it.
+
 struct UndoSpill {
     std::string path;
     std::fstream f;
     long long size = 0;
-    // `nearFile`: a file whose directory the spill goes to (the first recording's: the data directory of the session, which the
-    // launcher empties for the next run, so a spill file a killed game leaves behind does not outlive it); else the temp directory.
+
     explicit UndoSpill(const std::string& nearFile = std::string()) {
-        // (no <filesystem>: the mod compiles this header a second time inside a renamed namespace std, which it does not survive)
+
         static unsigned long long counter = 0;
         std::string dir;
         const size_t cut = nearFile.find_last_of("/\\");
@@ -804,7 +632,7 @@ struct UndoSpill {
     UndoSpill(const UndoSpill&) = delete;
     UndoSpill& operator=(const UndoSpill&) = delete;
     bool opened = false;
-    // The file is made when the first rows are to be written, not before.
+
     bool ok() {
         if (!opened) {
             f.open(path, std::ios::binary | std::ios::in | std::ios::out | std::ios::trunc);
@@ -812,7 +640,7 @@ struct UndoSpill {
         }
         return f.is_open() && f.good();
     }
-    // Appends the rows; false (nothing recorded in u) when the write fails.
+
     bool put(GroupOverlayUndo& u, const std::vector<DynSample>& rows) {
         if (!ok() || rows.empty()) return false;
         f.seekp(size, std::ios::beg);
@@ -824,7 +652,7 @@ struct UndoSpill {
         size += (long long)(rows.size() * sizeof(DynSample));
         return true;
     }
-    // The rows u spilled, checked against the sum taken when they were written; false when they differ.
+
     bool get(const GroupOverlayUndo& u, std::vector<DynSample>& rows) {
         rows.resize(u.spillN);
         f.clear();
@@ -833,18 +661,12 @@ struct UndoSpill {
         return f.good() && rowsSum(rows.data(), rows.size()) == u.spillSum;
     }
 };
-// Rows an overlay may drop before they go to the spill file instead of staying in memory (32 bytes each).
-inline size_t kUndoSpillRows = 8000000;   // (a variable only so that the round-trip test can lower it)
+
+inline size_t kUndoSpillRows = 8000000;
 inline void overlayGroupTimelineImpl(GroupTimeline& base, GroupTimeline& over, bool consume,
                                      bool deathEnd, long long overEnd, std::string* report,
                                      std::vector<GroupOverlayUndo>* undo, UndoSpill* spill) {
-    // How far the overriding recording actually reaches. One number for the
-    // whole file, not per object: an object that simply did not move inside the
-    // covered window has one sample and must NOT be treated as uncovered.
-    // `overEnd` (the recorder's own trailer) is the tick its RUN reached, which
-    // is past the last row whenever the level went quiet before the run ended --
-    // and those quiet ticks are covered too. Without it the older recording's
-    // rows for them win (4002 t=22,677, measured 2026-09-23).
+
     int cover = -1;
     for (const auto& kv : over)
         if (!kv.second.empty()) cover = std::max(cover, kv.second.back().t);
@@ -853,7 +675,7 @@ inline void overlayGroupTimelineImpl(GroupTimeline& base, GroupTimeline& over, b
     int nRetimed = 0, sLo = 0, sHi = 0;
     int nMoving = 0, nNoFit = 0, nMulti = 0, mostFits = 0, nHeld = 0;
     double worstJoin = 0.0;
-    // The rows this overlay can drop, at most: every base row of a uid it writes. Over the line they are spilled.
+
     bool spillNow = false;
     size_t spilled = 0;
     if (undo && spill) {
@@ -865,7 +687,7 @@ inline void overlayGroupTimelineImpl(GroupTimeline& base, GroupTimeline& over, b
         spillNow = est >= kUndoSpillRows && spill->ok();
     }
     for (auto& kv : over) {
-        // (`consume`: the overriding rows are moved into the merged ones, `over` is not read again.)
+
         std::vector<DynSample> merged;
         if (!consume) merged = kv.second;
         GroupOverlayUndo u;
@@ -894,22 +716,22 @@ inline void overlayGroupTimelineImpl(GroupTimeline& base, GroupTimeline& over, b
             const int hold = (deathEnd && s == 0) ? 1 : 0;
             if (hold > 0) ++nHeld;
             u.shift = s;
-            // --seamkeepon: the on/off the overriding recording left the object in, at the end of its run
+
             const bool keepOn = g_seamKeepOn && !kv.second.empty();
             const uint8_t liveOn = keepOn ? kv.second.back().on : (uint8_t)1;
             if (consume) merged = std::move(kv.second);
             bool seamSeen = false, ovr = false, firstTail = true;
-            uint8_t bootOn = 1;   // the older recording's on/off at the seam: its last row up to there
+            uint8_t bootOn = 1;
             for (const DynSample& b : it->second) {
                 DynSample c = b;
                 c.t -= s;
                 if (c.t > cover + hold) {
-                    // the first row after the seam: the object stands as the overriding recording left it, until the older one switches it
+
                     if (firstTail && keepOn && seamSeen && liveOn != bootOn && c.on == bootOn) ovr = true;
                     firstTail = false;
                     if (ovr) {
                         if (c.on == bootOn) { c.on = liveOn; ++u.ovrN; }
-                        else ovr = false;   // the older recording switches the object itself: from there it is followed
+                        else ovr = false;
                     }
                     merged.push_back(c);
                 } else {
@@ -948,7 +770,7 @@ inline void overlayGroupTimelineImpl(GroupTimeline& base, GroupTimeline& over, b
                       "death at t=%d; %d object(s) hold its last row one tick\n", cover, nHeld);
         lines += b;
     }
-    if (spilled > 0) {   // (where the dropped rows went, and the line past which an overlay does that)
+    if (spilled > 0) {
         std::snprintf(b, sizeof b, "groups: undo log: %zu dropped rows (%.2f GB) written to %s (an overlay that can drop %zu rows or more does)\n",
                       spilled, (double)spilled * sizeof(DynSample) / 1073741824.0, spill->path.c_str(), kUndoSpillRows);
         lines += b;
@@ -962,14 +784,12 @@ inline void overlayGroupTimeline(GroupTimeline& base, const GroupTimeline& over,
                                  std::vector<GroupOverlayUndo>* undo = nullptr) {
     overlayGroupTimelineImpl(base, const_cast<GroupTimeline&>(over), false, deathEnd, overEnd, report, undo, nullptr);
 }
-// The same, taking the overriding rows out of `over` as it goes (it is not to be read afterwards), and spilling
-// what the undo log would hold when that is many rows.
+
 inline void overlayGroupTimelineConsume(GroupTimeline& base, GroupTimeline& over, bool deathEnd, long long overEnd,
                                         std::string* report, std::vector<GroupOverlayUndo>* undo, UndoSpill* spill) {
     overlayGroupTimelineImpl(base, over, true, deathEnd, overEnd, report, undo, spill);
 }
 
-// Whether two timelines hold the same rows for the same objects (every field of every row).
 inline bool groupTimelinesEqual(const GroupTimeline& a, const GroupTimeline& b) {
     if (a.size() != b.size()) return false;
     for (const auto& kv : a) {
@@ -985,8 +805,6 @@ inline bool groupTimelinesEqual(const GroupTimeline& a, const GroupTimeline& b) 
     return true;
 }
 
-// Takes back the overlays recorded in `undo` (last first), leaving `base` as it was before them. False when
-// rows that were written to the spill file do not come back as written -- `base` is then not to be used.
 inline bool undoGroupOverlay(GroupTimeline& base, std::vector<GroupOverlayUndo>& undo, UndoSpill* spill = nullptr) {
     for (size_t i = undo.size(); i-- > 0;) {
         GroupOverlayUndo& u = undo[i];
@@ -995,13 +813,13 @@ inline bool undoGroupOverlay(GroupTimeline& base, std::vector<GroupOverlayUndo>&
             continue;
         }
         if (u.spillOff >= 0 && (!spill || !spill->get(u, u.head))) return false;
-        std::vector<DynSample>& m = base[u.uid];   // the merged rows: the overriding recording's, then the base's after it
+        std::vector<DynSample>& m = base[u.uid];
         std::vector<DynSample> rows = std::move(u.head);
         rows.reserve(rows.size() + (m.size() > (size_t)u.nOver ? m.size() - (size_t)u.nOver : 0));
         for (size_t k = (size_t)u.nOver; k < m.size(); ++k) {
             DynSample b = m[k];
             b.t += u.shift;
-            if (k - (size_t)u.nOver < (size_t)u.ovrN) b.on = u.ovrOn;   // --seamkeepon
+            if (k - (size_t)u.nOver < (size_t)u.ovrN) b.on = u.ovrOn;
             rows.push_back(b);
         }
         m = std::move(rows);
@@ -1010,4 +828,4 @@ inline bool undoGroupOverlay(GroupTimeline& base, std::vector<GroupOverlayUndo>&
     return true;
 }
 
-}  // namespace dp
+}

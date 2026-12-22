@@ -1,16 +1,4 @@
-// Conservative static geometry.
-//
-// Instruction section 8: do not reproduce GD collision. Treat terrain as a
-// corridor -- for each x, the band of y the player may occupy -- and sort
-// candidates into three buckets, not two:
-//
-//   Safe       clearly inside. Screen it in.
-//   Uncertain  near the boundary. **Do not reject.** Send it to GD.
-//   Collide    clearly outside. Screen it out.
-//
-// The asymmetry is deliberate. A false positive costs one GD verification. A
-// false negative costs a real solution, and the search may never generate that
-// candidate again. So the Uncertain band is priced as cheap and used widely.
+
 #pragma once
 
 #include <limits>
@@ -26,17 +14,14 @@ enum class Verdict {
 
 const char* toString(Verdict v);
 
-// How much clearance is "clearly" one way or the other. Both are in px,
-// and the defaults were set by measurement.
 struct MarginPolicy {
-    // Clearance at or above this counts as clearly safe.
+
     double safeAbove = 8.0;
-    // Clearance at or below this counts as clearly colliding. Negative: the
-    // trajectory has to be this far OUTSIDE the corridor before we believe it.
+
     double collideBelow = -8.0;
 
     Verdict classify(double clearance) const {
-        if (!(clearance == clearance)) return Verdict::Uncertain;  // NaN
+        if (!(clearance == clearance)) return Verdict::Uncertain;
         if (clearance >= safeAbove) return Verdict::Safe;
         if (clearance <= collideBelow) return Verdict::Collide;
         return Verdict::Uncertain;
@@ -46,13 +31,10 @@ struct MarginPolicy {
 class ICorridor {
 public:
     virtual ~ICorridor() = default;
-    // Signed clearance at (x, y): positive inside the corridor, negative
-    // outside. Magnitude is the distance to the nearest boundary in px.
-    // Infinity means "no opinion" -- outside the modelled span.
+
     virtual double clearance(double x, double y) const = 0;
 };
 
-// Piecewise-constant corridor sampled on a uniform x grid.
 class BandCorridor final : public ICorridor {
 public:
     struct Band {
@@ -87,4 +69,4 @@ private:
     std::vector<Band> bands_;
 };
 
-}  // namespace gdapprox
+}

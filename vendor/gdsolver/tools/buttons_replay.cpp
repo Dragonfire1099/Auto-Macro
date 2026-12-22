@@ -1,9 +1,4 @@
-// buttons_replay: dp/src/dp/buttons.hpp against the game's own calls (mod cfg btraw=t0,t1 -> btraw.csv).
-//   buttons_replay <btraw.csv> [--from T] [--to T] [--show N] [--fn K] [--verbose]
-// For every row it builds the image, the touching array, the used-rings set, the touched set and the holding map from the entry snapshot, runs the ported call (fn 1 pushButton, 2 releaseButton, 3 releaseAllButtons,
-// 4 enablePlayerControls, 5 resetTouchedRings) and compares the exit snapshot: the image field by field (4-byte words), the array, the sets, the holding map. A call that needed a hook that is not ported
-// (updateJump(0), the spider's jump, the dash ...) is marked `hook` and counted apart: its image words are listed but do not make the row "wrong".
-//   cl /std:c++17 /O2 /EHsc /I dp/src tools/buttons_replay.cpp
+
 #include "dp/buttons.hpp"
 
 #include <cstdio>
@@ -38,13 +33,13 @@ struct Snap {
     struct R { int uid, type, rev, f740; };
     std::vector<R> arr;
     std::set<int> used, touched;
-    std::string hold;   // "ddd": '-' none, 0, 1 for buttons 1..3
+    std::string hold;
 };
 
 static Snap parseSnap(const std::string& s) {
     Snap n;
     const auto parts = split(s, ';');
-    if (parts.size() < 5) return n;   // a row the session cut short
+    if (parts.size() < 5) return n;
     n.img = unhex(parts[0]);
     {
         std::istringstream is(parts[1]);
@@ -76,7 +71,7 @@ int main(int argc, char** argv) {
     }
     std::ifstream f(argv[1]);
     std::string line;
-    std::getline(f, line);   // header
+    std::getline(f, line);
     struct Tally { long long rows = 0, wrong = 0, hook = 0, wrongSets = 0; std::map<size_t, long long> words; };
     std::map<int, Tally> byFn;
     std::map<std::string, long long> hooksUsed;
@@ -130,10 +125,10 @@ int main(int argc, char** argv) {
         Tally& t = byFn[fn];
         ++t.rows;
         ++total;
-        // the exit snapshot against what the port left
+
         std::vector<size_t> diffs;
         for (size_t w = 0; w + 4 <= post.img.size(); w += 4) {
-            // the three containers the port keeps as sets (the used-rings set +0x850, the touching array and the touched set +0xa40, the holding map +0xbc0): their words are bookkeeping, compared as sets below
+
             if ((w >= 0x850 && w < 0x890) || (w >= 0xa40 && w < 0xa88) || (w >= 0xbc0 && w < 0xbd0)) continue;
             if (std::memcmp(img.b.data() + w, post.img.data() + w, 4) != 0) diffs.push_back(w);
         }

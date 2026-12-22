@@ -18,12 +18,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from s2_stage1_table import first_fail, trigger_windows, INF  # noqa: E402
-from s2_stage1 import CAP8  # noqa: E402
+from s2_stage1_table import first_fail, trigger_windows, INF
+from s2_stage1 import CAP8
 
 FIELDS = ("speedA", "speedB", "freeMode", "dual", "w764", "flipAmt", "f317c", "f317e", "scaleX", "scaleY", "ceilWord",
           "maxPortalY", "minPortalY")
-
 
 def layer_of(pre: str):
     parts = pre.split(";")
@@ -37,7 +36,6 @@ def layer_of(pre: str):
             "f317c": int(D[0xc] != 0), "f317e": int(D[0xe] != 0),
             "scaleX": f32(E, 0), "scaleY": f32(E, 4), "ceilWord": f32(E, 8),
             "maxPortalY": float(pq[0]), "minPortalY": float(pq[1])}
-
 
 def layer_changes(name: str, t0: int, to: int) -> tuple[dict, list]:
     """(the layer at t0, [(tick, field, old, new)] for t0 < tick <= to), player 1's rows."""
@@ -65,7 +63,6 @@ def layer_changes(name: str, t0: int, to: int) -> tuple[dict, list]:
             prev = L
     return base or {}, ch
 
-
 def taken_at(run: Path, name: str):
     e = run / name / "self_test.err"
     if not e.exists():
@@ -75,14 +72,12 @@ def taken_at(run: Path, name: str):
             return int(ln.rsplit("=", 1)[1])
     return None
 
-
 def verdict(fs, fm):
     if fs == INF and fm == INF:
         return "both exact"
     if fs == fm:
         return "same tick"
     return "shadow longer" if fs > fm else "model longer"
-
 
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -152,7 +147,6 @@ def main() -> int:
     if a.md:
         Path(a.md).write_text(txt, encoding="utf-8")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

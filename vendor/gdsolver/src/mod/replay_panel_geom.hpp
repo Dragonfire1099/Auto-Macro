@@ -1,11 +1,5 @@
 #pragma once
-// The replay panel's pure half: the level's boxes, GD's recorded path of the deepest verified attempt, and the
-// primitives (clipped polygons, segments, dots) that draw them. No cocos, no Geode, no game -- only the standard
-// library -- so tools/panel_geom_test.cpp builds and checks it on its own. replay_panel.hpp is the other half: it
-// feeds this one from the mod's state and hands the result to a CCDrawNode.
-//
-// The picture is the one py/divergence_view.py draws (boxes, not artwork; a plain silhouette per mode), in the
-// game's own coordinates: x right, y UP, which is also cocos' orientation, so nothing is flipped on the way out.
+
 #include "mod/tickrate.hpp"
 #include <algorithm>
 #include <cctype>
@@ -32,10 +26,6 @@ inline Color hex(unsigned v, float a = 1.f) {
 }
 inline Color withAlpha(Color c, float a) { c.a = a; return c; }
 
-// ------------------------------------------------------------------ text readers
-
-// A field as a number. strtof wants a NUL, and a line of a mmap-less string_view has none, so the field is copied
-// out first (fields are short). 0 / the default for an empty or unparsable one.
 inline float num(std::string_view f, float d = 0.f) {
     char b[48];
     const size_t n = std::min(f.size(), sizeof(b) - 1);
@@ -52,14 +42,13 @@ inline long long inum(std::string_view f, long long d = 0) {
     b[n] = 0;
     char* end = nullptr;
     const long long v = std::strtoll(b, &end, 10);
-    if (end == b) {                      // "12.0"-style cells: through the float reader
+    if (end == b) {
         const float x = num(f, (float)d);
         return (long long)x;
     }
     return v;
 }
 
-// Calls fn(line) for each line of `text`, without its '\n' / '\r'.
 template <class F>
 inline void forEachLine(std::string_view text, F&& fn) {
     size_t p = 0;
@@ -73,7 +62,6 @@ inline void forEachLine(std::string_view text, F&& fn) {
     }
 }
 
-// The cells of one line, in order. A fixed-capacity array: the widest file here has 70 columns.
 struct Cells {
     static constexpr int kMax = 96;
     std::string_view c[kMax];
@@ -91,18 +79,12 @@ struct Cells {
     std::string_view at(int i) const { return (i >= 0 && i < n) ? c[i] : std::string_view(); }
 };
 
-// ------------------------------------------------------------------ the level
-
-// A box the physics reads (one row of objrects.txt). `rot` is GD's clockwise degrees. For a hazard or block turned by
-// something other than a quarter turn, (w, h) is not the box's own size, so `nw`/`nh` carry that when it is known:
-// from GD's oriented box (obb.txt) exactly, else for an unturned one the size itself, else the bound undone. -1 = not
-// known (the object is then drawn as its bound).
 struct Obj {
     int id = 0, type = 0, uid = -1;
     float cx = 0.f, cy = 0.f, w = 30.f, h = 30.f, radius = 0.f, rot = 0.f, sy0 = 0.f, sy1 = 0.f;
     int sdir = 0;
     float nw = -1.f, nh = -1.f;
-    bool grouped = false;           // belongs to a group, so a trigger could move it
+    bool grouped = false;
 };
 
 inline bool isTurned(float rot) {
@@ -110,7 +92,6 @@ inline bool isTurned(float rot) {
     return m > 0.01f && m < 89.99f;
 }
 
-// The box's own size, from the pieces above. obb = GD's oriented box sides for this object (or null).
 inline void setNominal(Obj& o, const float* obb) {
     if (obb) { o.nw = obb[0]; o.nh = obb[1]; return; }
     if (!isTurned(o.rot)) {
@@ -122,17 +103,14 @@ inline void setNominal(Obj& o, const float* obb) {
     }
     const float a = o.rot * kPi / 180.f, c = std::fabs(std::cos(a)), s = std::fabs(std::sin(a));
     const float det = c * c - s * s;
-    if (std::fabs(det) > 0.2f) {                 // near 45 degrees the bound cannot be undone
+    if (std::fabs(det) > 0.2f) {
         o.nw = (o.w * c - o.h * s) / det;
         o.nh = (o.h * c - o.w * s) / det;
     }
 }
 
-// Types the physics does not draw as a thing: 7 (decoration the exporter keeps) and 20 (triggers).
 inline bool hiddenType(int t) { return t == 7 || t == 20; }
 
-// obb.txt: uid,id,type,cx,cy,rot,x0,y0,x1,y1,x2,y2,x3,y3,oob -- the corners of GD's oriented box for every object
-// turned by something other than a quarter turn. What is kept is the box's own two sides, uid -> (side 0-1, side 1-2).
 using ObbMap = std::unordered_map<int, std::pair<float, float>>;
 inline ObbMap parseObb(std::string_view text) {
     ObbMap out;
@@ -165,17 +143,15 @@ inline ObbMap parseObb(std::string_view text) {
     return out;
 }
 
-// The level, indexed by x so a frame asks only for the boxes under the camera. Built once and never changed after:
-// the panel holds it as a shared_ptr<const Level> and the builder thread hands it over whole.
 struct Level {
     std::vector<Obj> objs;
-    std::unordered_map<int, int> byUid;     // uid -> index in objs
+    std::unordered_map<int, int> byUid;
     static constexpr float kBucket = 240.f;
-    long long gx0 = 0;                      // the bucket of cells[0]
-    std::vector<std::vector<int>> cells;    // objects by bucket of their x span
-    std::vector<int> wide;                  // spans too wide for the grid (a floor the length of the level)
+    long long gx0 = 0;
+    std::vector<std::vector<int>> cells;
+    std::vector<int> wide;
     float minX = 0.f, maxX = 0.f;
-    size_t hidden = 0;                      // rows read but not kept (types 7 and 20)
+    size_t hidden = 0;
 
     void index() {
         byUid.clear();
@@ -200,8 +176,6 @@ struct Level {
         }
     }
 
-    // fn(index) once per object whose x span may overlap [x0, x1]. (A caller still tests y; an object listed in two
-    // buckets is called once.)
     mutable std::vector<unsigned> stamp;
     mutable unsigned curStamp = 0;
     template <class F>
@@ -222,8 +196,6 @@ struct Level {
     }
 };
 
-// objrects.txt (the level as src/solver writes it): a header line, then one row per object. Only the leading columns
-// are read, by name. `obb` (may be null) gives the real sides of the objects turned by other than a quarter turn.
 inline Level parseObjrects(std::string_view text, const ObbMap* obb) {
     Level L;
     int cId = -1, cType = -1, cCx = -1, cCy = -1, cW = -1, cH = -1, cGr = -1, cUid = -1, cRad = -1, cRot = -1,
@@ -281,30 +253,23 @@ inline Level parseObjrects(std::string_view text, const ObbMap* obb) {
     return L;
 }
 
-// ------------------------------------------------------------------ moving objects
-
-// dp_groups.txt: `init,uid,on` lines, then `tick,uid,cx,cy,w,h,on,rot` rows, one per change, and an `end,tick`
-// trailer. An object holds its last row until the next -- the rule the model reads the file by.
 struct MoverRow { int t = 0; float cx = 0.f, cy = 0.f, w = 0.f, h = 0.f, rot = 0.f; unsigned char on = 1; };
 struct Mover {
-    int obj = -1;                           // index into Level::objs
+    int obj = -1;
     bool initOn = true;
     std::vector<MoverRow> rows;
-    // Where it can ever be (its load pose and every row, grown for a turn), so a frame skips the ones that cannot be on
-    // screen without a search through their rows: a heavy level has tens of thousands and the panel asks every frame.
+
     float bx0 = 0.f, bx1 = 0.f, by0 = 0.f, by1 = 0.f;
 };
 struct Movers {
     std::vector<Mover> m;
-    long long cover = -1;                   // the last tick the recording speaks for (last row or its trailer)
+    long long cover = -1;
     long long rowsRead = 0;
 };
 
-// Rows past tMax are skipped (the panel plays no further than the path it shows); rows for an object the level lacks
-// are dropped.
 inline Movers parseGroups(std::string_view text, const Level& L, long long tMax) {
     Movers out;
-    std::unordered_map<int, size_t> slot;           // uid -> index in out.m
+    std::unordered_map<int, size_t> slot;
     std::unordered_map<int, bool> initOn;
     long long last = -1, end = -1;
     Cells cs;
@@ -350,7 +315,7 @@ inline Movers parseGroups(std::string_view text, const Level& L, long long tMax)
                          [](const MoverRow& a, const MoverRow& b) { return a.t < b.t; });
         const Obj& o = L.objs[(size_t)mv.obj];
         auto grow = [&](bool first, float cx, float cy, float w, float h) {
-            const float hd = 0.71f * std::max(w, h) + 1.f;     // half the diagonal of the biggest box it can turn into
+            const float hd = 0.71f * std::max(w, h) + 1.f;
             if (first) { mv.bx0 = cx - hd; mv.bx1 = cx + hd; mv.by0 = cy - hd; mv.by1 = cy + hd; return; }
             mv.bx0 = std::min(mv.bx0, cx - hd); mv.bx1 = std::max(mv.bx1, cx + hd);
             mv.by0 = std::min(mv.by0, cy - hd); mv.by1 = std::max(mv.by1, cy + hd);
@@ -366,8 +331,6 @@ struct Pose { float cx = 0.f, cy = 0.f, w = 0.f, h = 0.f, rot = 0.f; bool on = t
 
 inline Pose staticPose(const Obj& o) { return Pose{o.cx, o.cy, o.w, o.h, o.rot, true}; }
 
-// Where a recorded object stands at tick t: its last row at or before t, or its load position (and initial switch)
-// before the first.
 inline Pose moverPose(const Obj& o, const Mover& m, long long t) {
     const auto& r = m.rows;
     size_t lo = 0, hi = r.size();
@@ -380,24 +343,21 @@ inline Pose moverPose(const Obj& o, const Mover& m, long long t) {
     return Pose{q.cx, q.cy, q.w, q.h, q.rot, q.on != 0};
 }
 
-// ------------------------------------------------------------------ GD's path
-
-// One tick of GD's own state (the deepest attempt's AnchorRow, the part a picture needs).
 struct Frame {
     float x = 0.f, y = 0.f, vy = 0.f;
-    float x2 = 0.f, y2 = 0.f;               // the second body when dual
-    signed char mode = 0;                   // 0 cube, 1 ship, 2 ball, 3 ufo, 4 wave, 5 robot, 6 spider, 7 swing
+    float x2 = 0.f, y2 = 0.f;
+    signed char mode = 0;
     signed char flip = 0, mini = 0, dual = 0, og = 0;
-    signed char gframe = 0;                 // rotated gameplay: 0 +x, 1 -y, 2 -x, 3 +y
+    signed char gframe = 0;
     bool valid = false;
-    bool model = false;                     // the model's plan (a row of the DP's walk), not GD's own state
+    bool model = false;
 };
 
 struct Track {
-    std::vector<Frame> f;                   // indexed by tick
-    long long first = -1, last = -1;        // the first and last valid tick
-    long long serial = -2;                  // which attempt (anchors::g_deepestSerial) it is
-    long long modelFrom = -1;               // the first tick that is the model's plan (-1: the whole path is GD's)
+    std::vector<Frame> f;
+    long long first = -1, last = -1;
+    long long serial = -2;
+    long long modelFrom = -1;
     void finish() {
         first = last = -1;
         for (size_t i = 0; i < f.size(); ++i)
@@ -405,10 +365,7 @@ struct Track {
     }
     bool has(long long t) const { return t >= 0 && (size_t)t < f.size() && f[(size_t)t].valid; }
     const Frame* at(long long t) const { return has(t) ? &f[(size_t)t] : nullptr; }
-    // The frame at 	 when the path has none there (a gap between GD's last row and the plan's first, or rows a checkpoint flight did not record):
-    // the last valid frame before it and the next valid one after it, joined by a straight line in x and y. With only one side, that side's frame.
-    // The panel used to fall back to the path's FIRST frame (x 0), and the camera went to the start of the level: lv22 at t 10989 drew a bare screen.
-    // gap is set so the caller can say so. Returns false when the path has no valid frame at all.
+
     bool nearest(long long t, Frame& out, bool& gap) const {
         gap = false;
         if (has(t)) { out = f[(size_t)t]; return true; }
@@ -430,13 +387,6 @@ struct Track {
     }
 };
 
-// ------------------------------------------------------------------ the model's plan
-
-// The DP's walk of a plan, `<out>.trace.csv` (dp/src/dp/cli.hpp, "tick,x,y,vy,mode,grounded,dual,y2,vy2,flip2,act,flip,
-// frame,rotspent,rotchan,rotrev,dead,key"): what the model believes the plan does from its anchor on. It is not GD's state --
-// the model may be wrong -- and the panel shows it as the model's: the frames are marked `model`. The columns are found by
-// name, so a column added at the end does not move them. The walk runs on through its own kill (`dead` = 1 on the tick it
-// fires); the rows after it are corpses, and are left out. A last line the solver is still writing is left out too.
 inline Track parseModelTrace(std::string_view text) {
     Track tr;
     const size_t nl = text.rfind('\n');
@@ -467,7 +417,7 @@ inline Track parseModelTrace(std::string_view text) {
         Frame& f = tr.f[(size_t)t];
         f.x = num(cs.c[cX]); f.y = num(cs.c[cY]);
         f.vy = cVy >= 0 ? num(cs.c[cVy]) : 0.f;
-        f.x2 = f.x;                                  // the second body runs beside the first (a two-player level's does not)
+        f.x2 = f.x;
         f.y2 = cY2 >= 0 ? num(cs.c[cY2]) : 0.f;
         f.mode = cMode >= 0 ? (signed char)inum(cs.c[cMode]) : (signed char)0;
         f.dual = cDual >= 0 ? (signed char)(inum(cs.c[cDual]) != 0) : (signed char)0;
@@ -483,8 +433,6 @@ inline Track parseModelTrace(std::string_view text) {
     return tr;
 }
 
-// One plan of the ring, kept compact (a plan is a few thousand ticks long and starts a long way into the level): the model's
-// frames from tick t0 on. The panel draws several at once, the deepest as the one it follows (see drawGhosts).
 struct Ghost {
     long long t0 = 0;
     std::vector<Frame> f;
@@ -505,8 +453,6 @@ inline std::shared_ptr<const Ghost> ghostOf(const Track& model) {
     return g;
 }
 
-// GD's own path up to where the plan's walk begins (its anchor), then the model's plan: the path as planned. `gd` may be
-// null or stop short of the anchor (the frames between are then missing, and the path breaks there).
 inline Track spliceGhost(const Track* gd, const Ghost& g) {
     Track out;
     if (g.f.empty()) {
@@ -527,18 +473,16 @@ inline Track spliceModel(const Track* gd, const Track& model) {
     if (model.first < 0) return spliceGhost(gd, Ghost{});
     return spliceGhost(gd, *ghostOf(model));
 }
-// The stretch of the path that plays: its last `span` ticks, ending at the frontier (the whole path when span <= 0).
+
 inline void stretchOf(const Track& tr, long long span, long long& a, long long& z) {
     z = tr.last;
     a = tr.first;
     if (span > 0 && z - a > span) a = z - span;
 }
 
-// The playback clock. 240 ticks to the game's second, scaled by `speed`; it runs from a to z, stands at z for 1.5 s, and
-// starts over at a (returning true on the frame it does, so the camera can snap).
 struct Clock {
     double tick = 0.0;
-    double hold = 0.0;                      // seconds left standing at the end
+    double hold = 0.0;
     bool advance(double dt, double speed, long long a, long long z) {
         if (hold > 0.0) {
             hold -= dt;
@@ -554,40 +498,31 @@ struct Clock {
     }
 };
 
-// A point of the path where the model was wrong and GD's state was taken instead (a fixup of the run).
 struct Mark { long long t = 0; float x = 0.f, y = 0.f; bool kill = false; };
 
-// The player's axes in each gameplay frame, measured on a rotating level's reference run: `f` is the way it runs, `l`
-// the way its vy points. 0 +x/+y, 1 -y/+x, 2 -x/+y, 3 +y/+x.
 struct Axes { float f[2], l[2]; };
 inline const Axes& axesOf(int frame) {
     static const Axes A[4] = {{{1, 0}, {0, 1}}, {{0, -1}, {1, 0}}, {{-1, 0}, {0, 1}}, {{0, 1}, {1, 0}}};
     return A[(frame >= 0 && frame < 4) ? frame : 0];
 }
 
-// Half the hitbox, in world units.
 inline float halfOf(int mode, int mini) {
     if (mode == 4) return mini ? 2.f : 5.f;
     if (mode == 6) return mini ? 8.1f : 13.5f;
     return mini ? 9.f : 15.f;
 }
 
-// ------------------------------------------------------------------ the primitives
-
 struct Box { float x0 = 0.f, y0 = 0.f, x1 = 0.f, y1 = 0.f; };
 
 struct Prim {
     enum Kind : unsigned char { Poly, Seg, Dot };
     Kind kind = Poly;
-    int n = 0;                              // points (Poly: >= 3; Seg: 2; Dot: 1)
-    size_t off = 0;                         // first coordinate in Scene::pts
+    int n = 0;
+    size_t off = 0;
     Color fill, line;
-    float lw = 0.f;                         // Poly: border width; Seg: half width; Dot: radius
+    float lw = 0.f;
 };
 
-// Everything one frame draws, clipped to the panel's box so a CCDrawNode (which has no scissor) never paints outside
-// it. Polygons are convex by construction (a CCDrawNode fills a polygon as a fan), and clipping a convex polygon with
-// Sutherland-Hodgman keeps it convex.
 struct Scene {
     Box clip;
     std::vector<float> pts;
@@ -597,7 +532,6 @@ struct Scene {
     void reset(const Box& b) { clip = b; pts.clear(); prims.clear(); }
     bool inside(float x, float y) const { return x >= clip.x0 && x <= clip.x1 && y >= clip.y0 && y <= clip.y1; }
 
-    // One Sutherland-Hodgman pass against the half-plane `side * (coord - edge) >= 0` on axis `ax` (0 = x, 1 = y).
     static void clipEdge(const std::vector<float>& in, std::vector<float>& out, int ax, float edge, float side) {
         out.clear();
         const size_t n = in.size() / 2;
@@ -616,8 +550,6 @@ struct Scene {
         }
     }
 
-    // A convex polygon. With a border, the border is dropped when the clip cut the shape (it would trace the panel's
-    // edge). Returns whether anything was emitted.
     bool poly(const float* xy, int n, Color fill, float bw = 0.f, Color border = Color{}) {
         if (n < 3) return false;
         bool allIn = true;
@@ -655,7 +587,6 @@ struct Scene {
         return poly(v, 4, fill, bw, border);
     }
 
-    // A segment of half-width `hw`, clipped to the box (Liang-Barsky).
     bool seg(float ax, float ay, float bx, float by, float hw, Color c) {
         float t0 = 0.f, t1 = 1.f;
         const float dx = bx - ax, dy = by - ay;
@@ -684,7 +615,6 @@ struct Scene {
         return true;
     }
 
-    // A regular polygon standing for a circle; filled and/or bordered.
     bool circle(float x, float y, float r, Color fill, float bw = 0.f, Color border = Color{}, int sides = 18) {
         float v[2 * 40];
         sides = std::max(6, std::min(sides, 40));
@@ -697,9 +627,6 @@ struct Scene {
     }
 };
 
-// ------------------------------------------------------------------ the view
-
-// world -> panel. (px, py) is where the camera's centre sits in the panel; scale is panel units per world unit.
 struct View {
     float cx = 0.f, cy = 0.f, scale = 1.f, px = 0.f, py = 0.f;
     float X(float x) const { return px + (x - cx) * scale; }
@@ -710,8 +637,6 @@ struct View {
     float worldY1(const Box& b) const { return cy + (b.y1 - py) / scale; }
 };
 
-// ------------------------------------------------------------------ the palette (the divergence view's)
-
 namespace pal {
 inline Color solid(float a = 1.f) { return hex(0x96a0af, a); }
 inline Color hazard(float a = 1.f) { return hex(0xe14646, a); }
@@ -721,8 +646,8 @@ inline Color other(float a = 1.f) { return hex(0x777788, a); }
 inline Color gd(float a = 1.f) { return hex(0xffffff, a); }
 inline Color mark(float a = 1.f) { return hex(0xffa63d, a); }
 inline Color killMark(float a = 1.f) { return hex(0xff5b4b, a); }
-inline Color model(float a = 1.f) { return hex(0x5ab4ff, a); }       // the model's plan, as against GD's own path
-}  // namespace pal
+inline Color model(float a = 1.f) { return hex(0x5ab4ff, a); }
+}
 
 inline bool isPortalType(int t) {
     switch (t) {
@@ -747,7 +672,7 @@ inline bool ringColor(int t, Color& c) {
         case 12: c = hex(0xee82c8); return true;
         case 13: c = hex(0x3fc9ee); return true;
         case 29: c = hex(0x5ad06a); return true;
-        case 32: c = hex(0x303030); return true;       // the viewer's #101010 is invisible on a dark panel
+        case 32: c = hex(0x303030); return true;
         case 35: c = hex(0xe8493f); return true;
         case 36: c = hex(0xbbbbbb); return true;
         case 37: case 38: c = hex(0xc88af0); return true;
@@ -757,26 +682,23 @@ inline bool ringColor(int t, Color& c) {
     }
 }
 
-// The corners of a w x h box turned clockwise by `deg` about (cx, cy), in the order the y-up plane draws them. (The
-// divergence view's rotRect in a y-flipped canvas: clockwise on screen is clockwise here too.)
 inline void rotRectCorners(float cx, float cy, float w, float h, float deg, float out[8]) {
     const float a = deg * kPi / 180.f, c = std::cos(a), s = std::sin(a), hw = w / 2, hh = h / 2;
     const float lx[4] = {-1, 1, 1, -1}, ly[4] = {-1, -1, 1, 1};
     for (int i = 0; i < 4; ++i) {
-        // clockwise by a on a y-up plane: (x, y) -> (x cos a + y sin a, -x sin a + y cos a)
+
         out[2 * i] = cx + lx[i] * hw * c + ly[i] * hh * s;
         out[2 * i + 1] = cy - lx[i] * hw * s + ly[i] * hh * c;
     }
 }
 
-// One object at a pose.
 inline void drawObject(Scene& s, const View& v, const Obj& o, const Pose& p, bool isMover) {
     const int t = o.type;
     const float scale = v.scale;
     const float x0 = v.X(p.cx - p.w / 2), x1 = v.X(p.cx + p.w / 2), y0 = v.Y(p.cy - p.h / 2), y1 = v.Y(p.cy + p.h / 2);
     if (x1 < s.clip.x0 || x0 > s.clip.x1 || y1 < s.clip.y0 || y0 > s.clip.y1) return;
     const float thin = 0.35f;
-    if (!p.on) {                                  // switched off: only an outline, faint
+    if (!p.on) {
         const Color c = hex(0x55556a, 0.9f);
         s.seg(x0, y0, x1, y0, thin * 0.5f, c); s.seg(x1, y0, x1, y1, thin * 0.5f, c);
         s.seg(x1, y1, x0, y1, thin * 0.5f, c); s.seg(x0, y1, x0, y0, thin * 0.5f, c);
@@ -792,7 +714,7 @@ inline void drawObject(Scene& s, const View& v, const Obj& o, const Pose& p, boo
     } else if (t == 2) {
         col = pal::hazard();
     }
-    if (t == 25) {                                // slope: the surface line GD sampled, the solid side filled
+    if (t == 25) {
         const float yl = v.Y(o.sy0), yr = v.Y(o.sy1);
         if (o.sdir == 0 || o.sdir == 2) {
             const float q[8] = {x0, yl, x1, yr, x1, y0, x0, y0};
@@ -810,7 +732,7 @@ inline void drawObject(Scene& s, const View& v, const Obj& o, const Pose& p, boo
         return;
     }
     Color ringc;
-    if (ringColor(t, ringc) || (t == 2 && o.radius > 0.f)) {      // rings and saws are round
+    if (ringColor(t, ringc) || (t == 2 && o.radius > 0.f)) {
         const float rad = std::max(1.0f, (o.radius > 0.f ? o.radius : p.w / 2) * scale);
         if (t == 2) s.circle(v.X(p.cx), v.Y(p.cy), rad, withAlpha(col, 0.7f));
         else        s.circle(v.X(p.cx), v.Y(p.cy), rad, Color{}, thin * 1.4f, col);
@@ -834,17 +756,13 @@ inline void drawObject(Scene& s, const View& v, const Obj& o, const Pose& p, boo
     s.rect(v.X(p.cx) - 0.7f, v.Y(p.cy) - 0.7f, v.X(p.cx) + 0.7f, v.Y(p.cy) + 0.7f, col);
 }
 
-// A plain shape per mode, enough to tell them apart (not the game's art). Local axes: +x ahead, +y away from the
-// floor (flipped when gravity is upside down); both turn with the gameplay rotation. h is the half size in panel
-// units; (px, py) the centre. `fwd` is how far the player ran along its forward axis this tick (for the ship's and
-// the wave's tilt), `runDist` how far it has run (the ball's spoke).
 inline void drawSilhouette(Scene& s, const Frame& f, float px, float py, float h, float fwd, float runDist,
                            float halfWorld, Color col, bool bold) {
     const int mode = f.mode;
     const float flip = f.flip ? -1.f : 1.f;
     const Axes& ax = axesOf(f.gframe);
     if (!(fwd > 0.05f)) fwd = 1.6f;
-    const float tilt = (mode == 1 || mode == 4) ? std::atan2(f.vy * 0.225f, fwd) : 0.f;   // 0.225 = GD's step per unit of vy
+    const float tilt = (mode == 1 || mode == 4) ? std::atan2(f.vy * 0.225f, fwd) : 0.f;
     const float c = std::cos(tilt), sn = std::sin(tilt);
     auto P = [&](float lx, float ly, float& ox, float& oy) {
         ly *= flip;
@@ -852,7 +770,7 @@ inline void drawSilhouette(Scene& s, const Frame& f, float px, float py, float h
         ox = px + (rx * ax.f[0] + ry * ax.l[0]) * h;
         oy = py + (rx * ax.f[1] + ry * ax.l[1]) * h;
     };
-    // col.a is how strongly the whole figure is drawn (1 for the path's own player, less for a ghost's)
+
     const float fillA = (bold ? 0.35f : 0.25f) * col.a;
     const float lw = bold ? 0.85f : 0.65f;
     auto poly = [&](std::initializer_list<float> pts, bool border) {
@@ -883,50 +801,48 @@ inline void drawSilhouette(Scene& s, const Frame& f, float px, float py, float h
         }
     };
     switch (mode) {
-        case 1:                                    // ship: a pointed hull with a dome on top
+        case 1:
             poly({-1, -.45f, .55f, -.45f, 1, 0, .55f, .45f, -1, .45f}, true);
             arc(-.05f, .45f, .45f, 0.f, kPi);
             break;
-        case 2: {                                  // ball: a circle with a spoke that turns as it rolls
+        case 2: {
             s.circle(px, py, h, withAlpha(col, fillA), lw, col);
             const float a = -runDist / std::max(1.f, halfWorld);
             s.seg(px, py, px + std::cos(a) * h, py + std::sin(a) * h, lw * 0.5f, col);
             break;
         }
-        case 3:                                    // ufo: a saucer with a dome
+        case 3:
             poly({-1, -.1f, -.55f, -.55f, .55f, -.55f, 1, -.1f, .55f, .1f, -.55f, .1f}, true);
             arc(0.f, .1f, .5f, 0.f, kPi);
             break;
-        case 4:                                    // wave: an arrowhead (two triangles, then its outline)
+        case 4:
             poly({-1, -.8f, 1, 0, -.45f, 0}, false);
             poly({1, 0, -1, .8f, -.45f, 0}, false);
             line(-1, -.8f, 1, 0, lw * 0.5f); line(1, 0, -1, .8f, lw * 0.5f);
             line(-1, .8f, -.45f, 0, lw * 0.5f); line(-.45f, 0, -1, -.8f, lw * 0.5f);
             break;
-        case 5:                                    // robot: a body with a visor and two feet
+        case 5:
             poly({-.8f, -.55f, .8f, -.55f, .8f, .9f, -.8f, .9f}, true);
             poly({-.8f, -1, -.25f, -1, -.25f, -.55f, -.8f, -.55f}, false);
             poly({.25f, -1, .8f, -1, .8f, -.55f, .25f, -.55f}, false);
             poly({.05f, .25f, .8f, .25f, .8f, .6f, .05f, .6f}, false);
             break;
-        case 6:                                    // spider: a small body and four legs
+        case 6:
             poly({-.5f, -.4f, .5f, -.4f, .5f, .5f, -.5f, .5f}, true);
             line(-.5f, -.2f, -1, -.9f, lw * 0.5f); line(.5f, -.2f, 1, -.9f, lw * 0.5f);
             line(-.5f, .3f, -1, -.1f, lw * 0.5f); line(.5f, .3f, 1, -.1f, lw * 0.5f);
             break;
-        case 7: {                                  // swing: a round body with a wing bar across the top
+        case 7: {
             s.circle(px, py, h * .55f, withAlpha(col, fillA), lw, col);
             line(-1, .7f, 1, .7f, lw * 0.9f);
             break;
         }
-        default:                                   // cube (0) and anything unknown: a square with a face
+        default:
             poly({-.85f, -.85f, .85f, -.85f, .85f, .85f, -.85f, .85f}, true);
             poly({.15f, .1f, .55f, .1f, .55f, .5f, .15f, .5f}, false);
     }
 }
 
-// One frame of GD's player: its hitbox, the silhouette, the ground bar and the vy line. prev/next are the
-// neighbouring ticks (may be null) for the tilt and the roll.
 inline void drawPlayer(Scene& s, const View& v, const Frame& f, const Frame* prev, const Frame* next, Color col,
                        bool bold) {
     const float halfW = halfOf(f.mode, f.mini);
@@ -934,7 +850,7 @@ inline void drawPlayer(Scene& s, const View& v, const Frame& f, const Frame* pre
     const float px = v.X(f.x), py = v.Y(f.y);
     const float half = std::max(1.0f, halfW * v.scale);
     const float h = std::max(half, 7.f * v.scale);
-    // the hitbox the physics reads, thin
+
     {
         const Color c = withAlpha(col, 0.7f * col.a);
         const float t = 0.25f;
@@ -948,16 +864,16 @@ inline void drawPlayer(Scene& s, const View& v, const Frame& f, const Frame* pre
     if (next && next->valid) fwd = along(f, *next);
     else if (prev && prev->valid) fwd = along(*prev, f);
     drawSilhouette(s, f, px, py, h, fwd, f.x * ax.f[0] + f.y * ax.f[1], halfW, col, bold);
-    // on the ground: a bar along the hitbox edge that faces the floor
+
     const float floorSide = f.flip ? 1.f : -1.f;
     if (f.og) {
         const float ex = px + ax.l[0] * floorSide * half, ey = py + ax.l[1] * floorSide * half;
         const float fx = ax.f[0] * half, fy = ax.f[1] * half;
         s.seg(ex - fx, ey - fy, ex + fx, ey + fy, 0.7f, col);
     }
-    // vy, along the axis it is measured on
+
     s.seg(px, py, px + ax.l[0] * f.vy * 2.5f * v.scale, py + ax.l[1] * f.vy * 2.5f * v.scale, 0.3f, col);
-    if (f.dual && f.gframe == 0) {                // the partner (for an unrotated run only)
+    if (f.dual && f.gframe == 0) {
         const float qx = v.X(f.x2 != 0.f ? f.x2 : f.x), qy = v.Y(f.y2);
         const Color c = withAlpha(col, 0.5f * col.a);
         const float t = 0.25f;
@@ -966,7 +882,6 @@ inline void drawPlayer(Scene& s, const View& v, const Frame& f, const Frame* pre
     }
 }
 
-// The path around tick t: a faint stretch behind, a bright one just behind, and a dim stretch ahead.
 inline void drawPath(Scene& s, const View& v, const Track& tr, long long t) {
     auto stroke = [&](long long from, long long to, int step, Color c, Color mc, float hw) {
         if (from < tr.first) from = tr.first;
@@ -984,11 +899,6 @@ inline void drawPath(Scene& s, const View& v, const Track& tr, long long t) {
     stroke(t, t + 600, 3, hex(0x6fd08c, 0.35f), pal::model(0.35f), 0.25f);
 }
 
-// The ring of plans, beside the one the picture follows. Each is its own walk of the plan the solver found at some anchor,
-// and they share the game's clock: at tick t a ghost is where its plan has the player at tick t (before its anchor it is
-// on GD's path, which the path already draws, so it is not drawn there). A ghost is a faint line over its whole walk, a
-// figure of the player where the plan has it now (the shape of its mode, as the path's own player is drawn), and a cross where the walk ends (the model's death, or the end of its
-// look-ahead). The newest is the brightest: `i` is its place in the ring, 0 the newest.
 inline void drawGhosts(Scene& s, const View& v, const std::vector<std::shared_ptr<const Ghost>>& ring, const Ghost* focus,
                        long long t) {
     const size_t n = ring.size();
@@ -1010,49 +920,42 @@ inline void drawGhosts(Scene& s, const View& v, const std::vector<std::shared_pt
         const float ex = v.X(e.x), ey = v.Y(e.y), c = 1.6f * v.scale + 0.8f;
         s.seg(ex - c, ey - c, ex + c, ey + c, 0.25f, pal::model(a + 0.2f));
         s.seg(ex - c, ey + c, ex + c, ey - c, 0.25f, pal::model(a + 0.2f));
-        // where the plan has the player now: its figure, the shape of its mode, as faint as the line (the deepest's is the path's own player)
+
         if (const Frame* at = g->at(t)) drawPlayer(s, v, *at, g->at(t - 1), g->at(t + 1), pal::model(std::min(1.f, a + 0.15f)), false);
     }
 }
 
-// ------------------------------------------------------------------ one whole frame
-
-// What a frame is built from. Everything is borrowed; the caller owns it.
 struct FrameIn {
     const Level* level = nullptr;
-    const Movers* movers = nullptr;               // the run's recording, or null (the objects then stand where they load)
-    const std::vector<int>* moverOf = nullptr;    // object index -> index in movers->m, -1 for a static one
-    bool moversOfThisAttempt = false;             // the recording is the one the path's attempt made
+    const Movers* movers = nullptr;
+    const std::vector<int>* moverOf = nullptr;
+    bool moversOfThisAttempt = false;
     const Track* track = nullptr;
     const std::vector<Mark>* marks = nullptr;
-    // the ring of the model's plans, newest first, drawn beside the path (null: none); `focus` is the one the path was built
-    // from (the deepest), which is drawn as the path and followed by the camera, not as a ghost
+
     const std::vector<std::shared_ptr<const Ghost>>* ghosts = nullptr;
     const Ghost* focus = nullptr;
-    long long t = 0;                              // the tick on screen
-    long long a = 0, z = 0;                       // the stretch the bar spans
-    float W = 0.f, H = 0.f;                       // the panel's size
-    // cfg humanveto: the person's view and boxes. zoom 1 is the panel's own width of 640 world units; `freeView` takes the camera off the
-    // player and puts the world point (freeCx, freeCy) in the middle of the panel.
+    long long t = 0;
+    long long a = 0, z = 0;
+    float W = 0.f, H = 0.f;
+
     float zoom = 1.f;
     bool freeView = false;
     float freeCx = 0.f, freeCy = 0.f;
     struct VBox { float x0, x1, y0, y1; };
-    const std::vector<VBox>* humanBoxes = nullptr;    // the boxes the person put down (red)
-    const std::vector<VBox>* phantomBoxes = nullptr;  // the loop's own vetoes (orange), never edited here
-    bool dragBox = false;                             // a box being drawn: its corners in panel units
+    const std::vector<VBox>* humanBoxes = nullptr;
+    const std::vector<VBox>* phantomBoxes = nullptr;
+    bool dragBox = false;
     float dragX0 = 0.f, dragY0 = 0.f, dragX1 = 0.f, dragY1 = 0.f;
 };
 
 struct Camera {
-    float y = 0.f;                                // eased toward the player's y
+    float y = 0.f;
     bool on = false;
-    View view;                                    // the view the last frame was drawn with (the mouse turns a pointer into a world point with it)
+    View view;
     bool viewValid = false;
 };
 
-// The panel for one tick: backdrop, level, moving parts, GD's path, the corrections, the player, the bar. Returns the
-// status line. The clock and the camera's easing are the caller's; this is a function of (state, tick).
 inline std::string buildFrame(Scene& S, const FrameIn& in, Camera& cam) {
     const float W = in.W, H = in.H;
     S.reset(Box{0.f, 0.f, W, H});
@@ -1062,7 +965,7 @@ inline std::string buildFrame(Scene& S, const FrameIn& in, Camera& cam) {
         S.seg(0.f, 0.3f, W, 0.3f, 0.3f, fr); S.seg(0.f, H - 0.3f, W, H - 0.3f, 0.3f, fr);
         S.seg(0.3f, 0.f, 0.3f, H, 0.3f, fr);  S.seg(W - 0.3f, 0.f, W - 0.3f, H, 0.3f, fr);
     }
-    Frame held;                                       // a tick the path has no frame for: the nearest ones (Track::nearest)
+    Frame held;
     bool gap = false;
     const Frame* f = in.track ? in.track->at(in.t) : nullptr;
     if (!f && in.track && in.track->nearest(in.t, held, gap)) f = &held;
@@ -1071,7 +974,6 @@ inline std::string buildFrame(Scene& S, const FrameIn& in, Camera& cam) {
     const Track& tr = *in.track;
     const Box clip{0.f, 0.f, W, H};
 
-    // the camera: x on the player (a third of the way in, so the road ahead shows), y eased to it
     const float scale = (W / 640.f) * std::max(0.05f, in.zoom);
     View v;
     v.scale = scale;
@@ -1081,11 +983,11 @@ inline std::string buildFrame(Scene& S, const FrameIn& in, Camera& cam) {
     if (!cam.on) { cam.y = f->y; cam.on = true; }
     cam.y += (f->y - cam.y) * 0.12f;
     {
-        const float lim = (H * 0.5f - 22.f) / scale;      // keep the player (and a little floor) on the panel
+        const float lim = (H * 0.5f - 22.f) / scale;
         cam.y = std::max(f->y - lim, std::min(f->y + lim, cam.y));
     }
     v.cy = cam.y;
-    if (in.freeView) {                                // the person's own view: a world point in the middle, the player left where he is
+    if (in.freeView) {
         v.px = W * 0.5f;
         v.py = H * 0.5f;
         v.cx = in.freeCx;
@@ -1094,7 +996,6 @@ inline std::string buildFrame(Scene& S, const FrameIn& in, Camera& cam) {
     cam.view = v;
     cam.viewValid = true;
 
-    // the level, then the moving parts
     const bool haveMovers = in.movers && in.moverOf && in.moverOf->size() == L.objs.size();
     L.query(v.worldX0(clip) - 40.f, v.worldX1(clip) + 40.f, [&](int i) {
         if (haveMovers && (*in.moverOf)[(size_t)i] >= 0) return;
@@ -1105,13 +1006,12 @@ inline std::string buildFrame(Scene& S, const FrameIn& in, Camera& cam) {
         const float vx0 = v.worldX0(clip) - 40.f, vx1 = v.worldX1(clip) + 40.f;
         const float vy0 = v.worldY0(clip) - 40.f, vy1 = v.worldY1(clip) + 40.f;
         for (const Mover& m : in.movers->m) {
-            if (m.bx1 < vx0 || m.bx0 > vx1 || m.by1 < vy0 || m.by0 > vy1) continue;   // never on screen
+            if (m.bx1 < vx0 || m.bx0 > vx1 || m.by1 < vy0 || m.by0 > vy1) continue;
             const Obj& o = L.objs[(size_t)m.obj];
             drawObject(S, v, o, moverPose(o, m, in.t), true);
         }
     }
 
-    // the vetoes: the loop's own (orange) and the person's (red), as boxes of the world; a box with no y bound runs the whole height
     {
         auto clampW = [](float a) { return std::max(-1.0e6f, std::min(1.0e6f, a)); };
         auto drawBoxes = [&](const std::vector<FrameIn::VBox>* bx, Color fill, Color line) {
@@ -1128,10 +1028,9 @@ inline std::string buildFrame(Scene& S, const FrameIn& in, Camera& cam) {
         drawBoxes(in.humanBoxes, Color{1.f, 0.2f, 0.2f, 0.30f}, Color{1.f, 0.3f, 0.3f, 0.95f});
     }
 
-    // GD's path and, ringed as it passes, the points where the model was wrong
     drawPath(S, v, tr, in.t);
     if (in.ghosts) drawGhosts(S, v, *in.ghosts, in.focus, in.t);
-    if (const Frame* an = tr.modelFrom >= 0 ? tr.at(tr.modelFrom) : nullptr)       // where the plan begins: the anchor
+    if (const Frame* an = tr.modelFrom >= 0 ? tr.at(tr.modelFrom) : nullptr)
         S.circle(v.X(an->x), v.Y(an->y), 5.f * scale + 1.f, Color{}, 0.5f, pal::model(0.7f));
     int inStretch = 0;
     if (in.marks)
@@ -1143,7 +1042,7 @@ inline std::string buildFrame(Scene& S, const FrameIn& in, Camera& cam) {
             S.circle(v.X(k.x), v.Y(k.y), 14.f * scale + 2.f, Color{}, 0.5f, k.kill ? pal::killMark(a01) : pal::mark(a01));
         }
     drawPlayer(S, v, *f, tr.at(in.t - 1), tr.at(in.t + 1), f->model ? pal::model() : pal::gd(), true);
-    if (in.dragBox) {                                  // the box being drawn
+    if (in.dragBox) {
         const float x0 = std::min(in.dragX0, in.dragX1), x1 = std::max(in.dragX0, in.dragX1);
         const float y0 = std::min(in.dragY0, in.dragY1), y1 = std::max(in.dragY0, in.dragY1);
         const Color c{1.f, 1.f, 1.f, 0.9f};
@@ -1151,14 +1050,13 @@ inline std::string buildFrame(Scene& S, const FrameIn& in, Camera& cam) {
         S.seg(x0, y0, x1, y0, 0.4f, c); S.seg(x1, y0, x1, y1, 0.4f, c); S.seg(x1, y1, x0, y1, 0.4f, c); S.seg(x0, y1, x0, y0, 0.4f, c);
     }
 
-    // the bar along the bottom: where in the stretch, and where the corrections are
     {
         const float by0 = 1.2f, by1 = 4.2f, bx0 = 3.f, bx1 = W - 3.f;
         const float span = (float)std::max<long long>(1, in.z - in.a);
         S.rect(bx0, by0, bx1, by1, Color{1.f, 1.f, 1.f, 0.12f});
         const float px = bx0 + (bx1 - bx0) * (float)(in.t - in.a) / span;
         S.rect(bx0, by0, std::max(bx0 + 0.5f, px), by1, Color{0.43f, 0.82f, 0.55f, 0.55f});
-        if (tr.modelFrom > in.a && tr.modelFrom <= in.z)           // the planned part of the stretch
+        if (tr.modelFrom > in.a && tr.modelFrom <= in.z)
             S.rect(bx0 + (bx1 - bx0) * (float)(tr.modelFrom - in.a) / span, by0, bx1, by1, pal::model(0.3f));
         if (in.marks)
             for (const Mark& k : *in.marks) {
@@ -1168,7 +1066,7 @@ inline std::string buildFrame(Scene& S, const FrameIn& in, Camera& cam) {
             }
         S.seg(px, by0 - 1.f, px, by1 + 1.f, 0.4f, Color{1.f, 1.f, 1.f, 0.9f});
     }
-    // the moving parts: this attempt's own recording, another attempt's (then they are only close), or none
+
     const char* mv = !in.movers ? "as loaded" : (in.moversOfThisAttempt ? "recorded" : "another attempt's");
     char b[200];
     std::snprintf(b, sizeof(b), "%s%s  t %lld/%lld  x %.0f  %d correction%s  moving parts: %s",
@@ -1177,5 +1075,5 @@ inline std::string buildFrame(Scene& S, const FrameIn& in, Camera& cam) {
     return b;
 }
 
-}  // namespace panelgeom
-}  // namespace p1
+}
+}

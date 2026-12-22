@@ -1,8 +1,4 @@
-// trig_uncovered: which objects the trigger shadow (dp/src/dp/trigshadow.hpp) cannot vouch for, and what keeps them from being covered.
-//   trig_uncovered <reference dir: triggers.txt, objgroups.txt, objrects.txt> [--tsv out]
-// An object is uncovered when one of its groups is the target (or Rotate centre) of a trigger the shadow does not run. Counted per level and per trigger kind:
-// grouped objects, uncovered ones, and how many of those the player can touch (solid / hazard / portal / pad / orb / collectible ... by the object's type).
-//   cl /std:c++17 /O2 /EHsc /I dp/src tools/trig_uncovered.cpp
+
 #include "dp/trigshadow.hpp"
 
 #include <cstdio>
@@ -28,7 +24,6 @@ static std::string trim(std::string s) {
     return s;
 }
 
-// GameObjectType values the player's collision can react to (GJGameObject types as objrects.txt `type` has them)
 static bool touchable(int type) {
     switch (type) {
         case 0: case 2: case 3: case 4: case 5: case 6: case 8: case 9: case 10: case 11: case 12: case 13: case 14: case 15: case 16: case 17: case 18: case 19:
@@ -40,7 +35,7 @@ static bool touchable(int type) {
 }
 
 static std::map<int, std::string> g_areaWhy;
-// the reason the shadow does not run a trigger, as a short label
+
 static std::string label(const TrigDef& t) {
     std::string s = "id" + std::to_string(t.id);
     switch (t.id) {
@@ -112,7 +107,7 @@ int main(int argc, char** argv) {
         }
     }
     TrigShadow S;
-    {   // the objects (positions do not matter for coverage) with their groups, in the level's order
+    {
         long long rank = 0;
         std::ifstream f(ref + "/objgroups.txt");
         std::string line;
@@ -126,7 +121,7 @@ int main(int argc, char** argv) {
             S.addObject(uid, 0, 0, 0, 0, gs, rank++);
         }
     }
-    // areatargets.txt (cfg areadump=1): the layer's (key -> index) map, the arrays and the dictionaries -- without it an Area's target-group index is unknown and none is run
+
     std::unordered_map<int, unsigned> trigKey;
     std::unordered_map<unsigned, int> mapIndex;
     bool haveTargets = false;
@@ -158,8 +153,8 @@ int main(int argc, char** argv) {
             }
         }
     }
-    std::map<int, std::string> areaWhy;   // uid -> why the shadow does not run this Area Move ("" = it does)
-    std::set<int> areaOkUid;   // Area Moves whose shape the shadow runs (the same test as tools/trig_replay.cpp --screenareas)
+    std::map<int, std::string> areaWhy;
+    std::set<int> areaOkUid;
     {
         std::ifstream f(ref + "/areas.txt");
         std::string line;
@@ -231,16 +226,16 @@ int main(int argc, char** argv) {
             S.addTrigger(t);
         }
     }
-    S.finish();   // the shadow's own rules (what it runs, what it cannot vouch for)
-    // group -> the labels of the shadow-less triggers that act on it (an attribution; the verdict is S.coveredObject)
+    S.finish();
+
     std::unordered_map<int, std::set<std::string>> why;
     for (const TrigDef& t : trigs) {
         if (TrigShadow::ignorableTrigger(t.id) || S.modelledT(t)) continue;
         why[t.target].insert(label(t));
         if (t.center) why[t.center].insert(label(t));
     }    long long grouped = 0, uncovered = 0, uncoveredTouch = 0, groupedTouch = 0;
-    std::map<std::string, std::pair<long long, long long>> byLabel;      // label -> (objects it uncovers, touchable ones)
-    std::map<std::string, std::pair<long long, long long>> only;         // objects uncovered by exactly one label
+    std::map<std::string, std::pair<long long, long long>> byLabel;
+    std::map<std::string, std::pair<long long, long long>> only;
     for (const auto& kv : groupsOf) {
         if (kv.second.empty()) continue;
         ++grouped;
@@ -251,7 +246,7 @@ int main(int argc, char** argv) {
         if (bi == S.byUid.end() || S.coveredObject(bi->second)) continue;
         std::set<std::string> labs;
         for (int g : kv.second) { const auto w = why.find(g); if (w != why.end()) labs.insert(w->second.begin(), w->second.end()); }
-        if (labs.empty()) labs.insert("AreaGroupEdited");   // the shadow does not vouch for it, no trigger names its group: an Area it runs sits in a group something else edits
+        if (labs.empty()) labs.insert("AreaGroupEdited");
         ++uncovered;
         if (touch) ++uncoveredTouch;
         for (const auto& l : labs) { ++byLabel[l].first; if (touch) ++byLabel[l].second; }

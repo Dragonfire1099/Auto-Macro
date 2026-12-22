@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+
 """Fail when the solver core calls getenv where it may run once per step.
 
     python tools/check_getenv.py            # check (exit 1 on a new call)
@@ -34,16 +34,12 @@ SRC = [ROOT / "dp" / "src"]
 ALLOW = ROOT / "tools" / "getenv_allow.txt"
 
 CALL = re.compile(r"\bgetenv\s*\(")
-# within the statement that holds the call (the text since the last ';' before it): a static or
-# namespace-scope inline declaration with an initialiser, e.g. `static const char* const e = std::getenv(`
-# or `static const int n = [] { const char* e = std::getenv(`
-OWNER = re.compile(r"(?:^|[\s{(])(?:static|inline)\b[^=]*=")
 
+OWNER = re.compile(r"(?:^|[\s{(])(?:static|inline)\b[^=]*=")
 
 def read_once(code: str, pos: int) -> bool:
     stmt = code[:pos].rsplit(";", 1)[-1]
     return OWNER.search(stmt) is not None
-
 
 def strip_comment(line: str) -> str:
     out, i, q = [], 0, None
@@ -64,7 +60,6 @@ def strip_comment(line: str) -> str:
         i += 1
     return "".join(out)
 
-
 def load_allow() -> set[tuple[str, str]]:
     allow = set()
     if not ALLOW.exists():
@@ -75,7 +70,6 @@ def load_allow() -> set[tuple[str, str]]:
         f, _, text = raw.partition("\t")
         allow.add((f.strip(), text.strip()))
     return allow
-
 
 def main() -> int:
     listing = "--list" in sys.argv[1:]
@@ -110,7 +104,6 @@ def main() -> int:
         print("getenv not read once: %s:%d  %s" % (rel, ln, text[:160]))
     print("getenv calls: %d, not read once and not allowed: %d, stale allow entries: %d" % (n, len(bad), len(stale)))
     return 1 if bad or stale else 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

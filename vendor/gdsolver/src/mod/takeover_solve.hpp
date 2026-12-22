@@ -1,31 +1,10 @@
 #pragma once
-// ============================================================
-// Takeover from a Solve started in the play menu (mod setting takeover-in-solve, off by default).
-//
-// The person watching a solve that cannot get through a wall presses the takeover key (F8). The solve is left, and the plan it has verified so
-// far (dpsolve::g_best, the deepest plan GD has flown) is replayed on the REAL level -- a Solve may be working on a thinned or cut copy -- in a
-// session armed for the takeover (cfg takeoverkey, takeover.hpp): an ordinary replay until the key takes the input over, wherever the person
-// presses it, not only at the deepest point, since the deepest point may already be a dead end.
-//
-// The request is raised by the key (session_hotkeys.hpp: the polling context may not touch the level) and answered here, at the frame boundary
-// of the update hook, once the level may be replaced (no section search in flight, no slice swap or scene change under way). The session is
-// ended through endSession, as every ending is -- the solver's job is cancelled there, and the records stay blocked (botDriving) until the
-// new session has taken over -- and the level is entered again by the play menu's own route: armed, in Replay mode, with the plan file the
-// session base reads in place of the stored solution (uiConfigureSession).
-//
-// Nothing here is a solve result: the plan file is a scratch copy under the data root, the new session is a replay that a person may take
-// over, and what it records is what every takeover records (takeover.hpp).
-// ============================================================
+
 #include "mod/level_slice.hpp"
 #include "mod/switch_overlay.hpp"
 
 namespace p1 {
 
-// Unattended-test instruments of the takeover (cfg testkeys P / R / S, and one audio line every two seconds of a person's run): the jump button as a person presses it, a screenshot of the scene as it is
-// drawn, and what the song is doing. They change nothing.
-// The level's death data (2.209 saves it as k134 and k136, GJGameLevel +0x6b8 / +0x6f8) under watch, every frame of a level. The memory audit once named these two keys after a takeover on a
-// saved level ("(absent)->s:2,1" and "s:2"): the level's record changed in a session that is meant to leave it alone, and the audit says only THAT, not WHEN. This names the frame, the
-// attempt's state and the flags (a log line and a result line, once per change), and while the bot's attempt is held it puts the strings back the way PlayTimeRecord209 puts the play time back.
 inline void levelDeathDataWatch() {
 #if GEODE_COMP_GD_VERSION >= 22090 && defined(GEODE_IS_WINDOWS)
     static GJGameLevel* s_lvl = nullptr;
@@ -36,7 +15,7 @@ inline void levelDeathDataWatch() {
     auto* p = reinterpret_cast<unsigned char*>(pl->m_level);
     auto& a = *reinterpret_cast<std::string*>(p + 0x6b8);
     auto& b = *reinterpret_cast<std::string*>(p + 0x6f8);
-    auto& c = *reinterpret_cast<std::string*>(p + 0x798);   // k140: the third death-data string (GJGameLevel::encodeWithCoder), written at the same death
+    auto& c = *reinterpret_cast<std::string*>(p + 0x798);
     if (pl->m_level != s_lvl) { s_lvl = pl->m_level; s_a = a; s_b = b; s_c = c; return; }
     if (a == s_a && b == s_b && c == s_c) return;
     const bool held = recordsHeld();
@@ -49,7 +28,7 @@ inline void levelDeathDataWatch() {
     if (held) { a = s_a; b = s_b; c = s_c; }
     else { s_a = a; s_b = b; s_c = c; }
 #elif GEODE_COMP_GD_VERSION >= 22090
-    // Android: the same three strings by their names in the bindings (k134 deathsPerPercent, k136 currentSessionAttempts, k140 deathMarkers).
+
     static GJGameLevel* s_lvl = nullptr;
     static std::string s_a, s_b, s_c;
     auto* pl = PlayLayer::get();
@@ -69,7 +48,7 @@ inline void takeoverTestHooks() {
     levelDeathDataWatch();
     auto* pl = PlayLayer::get();
     if (!pl) return;
-    if (g_t285) {   // the first frame of every new layer, with its object count
+    if (g_t285) {
         static const void* s_pl = nullptr;
         if ((const void*)pl != s_pl) { s_pl = pl; t285Mark(("the first frame of a new layer (" + std::to_string(pl->m_objects ? (int)pl->m_objects->count() : -1) + " objects)").c_str()); }
     }
@@ -102,7 +81,7 @@ inline void takeoverTestHooks() {
         }
     }
     audio::g_followTick = takeover::personDriving();
-    if (takeover::personDriving()) {   // the song, every ~2 s of the person's run
+    if (takeover::personDriving()) {
         static int s_n = 0;
         if (++s_n % 120 == 0)
             if (auto* fe = FMODAudioEngine::sharedEngine()) {
@@ -122,7 +101,7 @@ inline void takeoverTestHooks() {
     }
 }
 
-inline std::string g_takePlanFile;   // the plan the takeover in progress replays: what F9 goes back to
+inline std::string g_takePlanFile;
 
 inline void takeFromSolve() {
     if (!g_takeSolveReq) return;
@@ -131,10 +110,10 @@ inline void takeFromSolve() {
         g_takeSolveReq = false;
         return;
     }
-    // The level is being replaced already (a slice's swap), or a scene change is still running: ask again next frame.
+
     if (levelslice::g_swapQueued || levelslice::sceneBusy()) return;
     g_takeSolveReq = false;
-    // The real level: the one the session was started on (a slice's copy is only a tool of the solve).
+
     GJGameLevel* level = levelslice::g_orig ? levelslice::g_orig : pl->m_level;
     if (!level) {
         writeResult("takeover: no level to enter again - the solve goes on");
@@ -160,14 +139,11 @@ inline void takeFromSolve() {
     geode::Ref<GJGameLevel> keep(level);
     geode::Loader::get()->queueInMainThread([keep] {
         t285Mark("takeFromSolve: the queued scene change starts");
-        switchoverlay::show("Switching level");   if (auto* oldLayer = PlayLayer::get()) oldLayer->pauseSchedulerAndActions();   // the layer that goes gets no further frame of its own once its successor exists (T284: its visibility pass put its objects into the successor's batch nodes)
+        switchoverlay::show("Switching level");   if (auto* oldLayer = PlayLayer::get()) oldLayer->pauseSchedulerAndActions();
         cocos2d::CCDirector::sharedDirector()->replaceScene(PlayLayer::scene(keep.data(), false));
     });
 }
 
-// The takeover's own keys, in a takeover that came from a Solve. F8 while a person plays (keepHuman): the plan flown so far -- the plan before the person's start point and the person's presses -- is the
-// seed of a new Solve, with the stretch the person played pinned, and marked in the solution that Solve files. F9 (or F8's mirror, not keepHuman): what the person played is dropped (their records with it) and the
-// Solve goes on from the plan it had verified before the takeover. Both end this session through endSession and enter the level again in Solve mode, as takeFromSolve entered the replay.
 inline void takeToSolver(bool keepHuman) {
     if (!takeover::g_fromSolve || !g_started || g_sessionOver) return;
     auto* pl = PlayLayer::get();
@@ -200,7 +176,7 @@ inline void takeToSolver(bool keepHuman) {
         seed = g_takePlanFile;
         if (!takeover::g_dir.empty()) {
             std::error_code ec;
-            std::filesystem::remove_all(takeover::g_dir, ec);   // the takeover's own records: abandoned with it
+            std::filesystem::remove_all(takeover::g_dir, ec);
             takeover::g_dir.clear();
         }
         writeResult("takeover: abandoned - the solver goes on from the plan it had verified before the takeover (" + seed + ")");
@@ -215,15 +191,12 @@ inline void takeToSolver(bool keepHuman) {
     geode::Ref<GJGameLevel> keep(level);
     geode::Loader::get()->queueInMainThread([keep] {
         t285Mark("takeToSolver: the queued scene change starts");
-        switchoverlay::show("Switching level");   if (auto* oldLayer = PlayLayer::get()) oldLayer->pauseSchedulerAndActions();   // the layer that goes gets no further frame of its own once its successor exists (T284: its visibility pass put its objects into the successor's batch nodes)
+        switchoverlay::show("Switching level");   if (auto* oldLayer = PlayLayer::get()) oldLayer->pauseSchedulerAndActions();
         cocos2d::CCDirector::sharedDirector()->replaceScene(PlayLayer::scene(keep.data(), false));
     });
 }
 inline const bool kTakeToSolverRegistered = (g_takeToSolverHook = &takeToSolver, true);
 
-// A person cleared the level in a takeover that came from a Solve. GD's own completion was not run (no results screen: hooks_playlayer, takeOver); the plan of the clearing attempt is filed as the level's
-// solution -- the stretch a person played marked, as a Solve that went back to the solver marks it -- and the replay of it is entered, with the warning a solution a person helped carries. A solution
-// that was there before is kept one generation as `.prev`. Nothing is recorded: the clear ran under the same gate as every attempt of the takeover.
 inline void takeClear() {
     auto* pl = PlayLayer::get();
     if (!g_started || g_sessionOver || !pl || !pl->m_level) { endSession("level_complete"); return; }
@@ -237,7 +210,7 @@ inline void takeClear() {
         if (ec) writeResult("takeover: the earlier solution could not be kept as " + name + ".prev (" + ec.message() + ")");
     }
     if (!writeInputsFile(name, plan)) {
-        std::filesystem::rename(name + ".prev", name, ec);   // the earlier solution goes back where it was
+        std::filesystem::rename(name + ".prev", name, ec);
         writeResult("takeover: the clear could not be filed (" + name + ") - the level ends as a replay's does");
         endSession("level_complete");
         return;
@@ -254,10 +227,10 @@ inline void takeClear() {
     g_uiArmedLevel = level;
     geode::Ref<GJGameLevel> keep(level);
     geode::Loader::get()->queueInMainThread([keep] {
-        switchoverlay::show("Switching level");   if (auto* oldLayer = PlayLayer::get()) oldLayer->pauseSchedulerAndActions();   // the layer that goes gets no further frame of its own once its successor exists (T284: its visibility pass put its objects into the successor's batch nodes)
+        switchoverlay::show("Switching level");   if (auto* oldLayer = PlayLayer::get()) oldLayer->pauseSchedulerAndActions();
         cocos2d::CCDirector::sharedDirector()->replaceScene(PlayLayer::scene(keep.data(), false));
     });
 }
 inline const bool kTakeClearRegistered = (g_takeClearHook = &takeClear, true);
 
-}  // namespace p1
+}

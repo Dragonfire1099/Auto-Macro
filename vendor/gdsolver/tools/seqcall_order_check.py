@@ -26,7 +26,6 @@ import sys
 
 VERDICT = re.compile(r"^REPLAY: (model DIED|SURVIVED|WINDOW END).*$", re.M)
 
-
 def run(seqcall, inproc, lines, workdir, tag):
     os.makedirs(workdir, exist_ok=True)
     outs = []
@@ -54,7 +53,6 @@ def run(seqcall, inproc, lines, workdir, tag):
         res.append((m.group(0) if m else None, trace))
     return res
 
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seqcall", required=True)
@@ -77,7 +75,6 @@ def main():
                 print("call %d (%s): verdict %s / alone %s; trace %s" % (i + 1, name, got[0], alone[i][0], "same" if same_trace else "DIFFERS"))
     print("%d calls, alone / forward / reverse: %s" % (n, "all agree" if not bad else "%d disagreements" % bad))
     sys.exit(1 if bad else 0)
-
 
 if __name__ == "__main__":
     main()

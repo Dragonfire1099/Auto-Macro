@@ -1,7 +1,4 @@
-// cam_y_static_check <dump.csv> ...: dp/src/dp/cam_y_static.hpp against the static camera's point (+0x1e4) and rate in the dump, per static tick.  Each level's directory also holds statev.csv
-// (row index, easing key 30, key 85 of the trigger that started each tween -- picked in python from the level file; the dp takes them from the fired trigger).
-// Tween segments are found as in t2\statself.py: a follow / bezier segment restarts when (target, group, duration, bz, tangent, flags) change or the previous tick had neither flag; a plain one when the target changes.
-// Start point = the row's +0x1dc, target = +0x1ec, live group y = the dump's gyY.  Tolerance 0.01 (follow / bezier), 0.05 (plain); the rate is compared on follow ticks (max(1, dump rateY)).
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>

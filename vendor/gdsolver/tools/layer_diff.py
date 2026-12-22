@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+
 """layer_diff.py A.csv B.csv [--all]: compare two --layerdigest files layer by layer and name the first layer whose PROJECTION differs.
 
 A file is `# layerdigest v1: rung,t,n,sum,xor,ymin,ymax` and one line per layer the search finished (leveldp --layerdigest FILE). Two builds that agree layer by layer write the same lines.
@@ -22,14 +22,12 @@ import os
 import struct
 import sys
 
-
 def is_v2(path):
     try:
         with open(path, encoding='utf-8') as f:
             return f.readline().startswith('# layerdigest v2')
     except OSError:
         return False
-
 
 def read(path):
     rows = []
@@ -48,7 +46,6 @@ def read(path):
         sys.exit(2)
     return rows
 
-
 def read_bin(path):
     with open(path, 'rb') as f:
         d = f.read()
@@ -63,7 +60,6 @@ def read_bin(path):
         off += ln
     return t, recs
 
-
 def decode(rec, fields):
     out, off = [], 0
     for fl in fields:
@@ -75,7 +71,6 @@ def decode(rec, fields):
         out.append(rec[off:off + ln])
         off += ln
     return out
-
 
 def bytes_mode(pa, pb, pj):
     try:
@@ -106,7 +101,6 @@ def bytes_mode(pa, pb, pj):
                 print('    %s: A %s  B %s' % (fl['name'], x.hex(), y.hex()))
     return 0 if not oa and not ob else 1
 
-
 def family_table(pa, pb, pj, limit=400):
     """Per-family tally of the fields in which the states only one side has differ from their closest state of the other side (one layer dump each)."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -134,7 +128,6 @@ def family_table(pa, pb, pj, limit=400):
                 per_field[fl['name']] += 1
                 per_family[fam.get(fl['name'], 'other')] += 1
     return ta, tb, len(oa), len(ob), pairs, per_family, per_field
-
 
 def families_mode(args):
     """layer_diff.py --families A.bin B.bin FIELDS.json | A_DIR B_DIR FIELDS.json: the differing fields of the closest-state pairs, tallied by family (tools/state_families.py) and by field."""
@@ -211,7 +204,6 @@ def main():
     if len(a) != len(b):
         print('the files end at different layers (%s)' % ('A is longer' if len(a) > len(b) else 'B is longer'))
     return 0 if (bad == 0 and len(a) == len(b)) else 1
-
 
 if __name__ == '__main__':
     sys.exit(main())

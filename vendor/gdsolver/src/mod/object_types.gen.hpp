@@ -1,10 +1,5 @@
 #pragma once
-// Generated -- do not edit by hand. Which object IDs the game builds as GameObjectType 7 (decoration: no
-// collision at all) and as 20 or 45 (a trigger, an area trigger), read off the game's own object exports
-// (objrects): 1,039 distinct exports of official and custom levels as GD 2.2081 loaded them, each ID
-// taken at the type most of its copies carry (a No Touch copy is a decoration whatever its ID, and is left
-// out). 3,518 IDs were seen. An ID in neither table is something with a body or one none of those
-// levels used, and a caller that cannot tell takes it to have a body.
+
 #include <algorithm>
 #include <iterator>
 
@@ -83,4 +78,4 @@ inline bool inRanges(const IdRange* b, const IdRange* e, int id) {
 inline bool isDecoration(int id) { return inRanges(std::begin(kDecoration), std::end(kDecoration), id); }
 inline bool isTrigger(int id) { return inRanges(std::begin(kTrigger), std::end(kTrigger), id); }
 
-}  // namespace objtypes
+}

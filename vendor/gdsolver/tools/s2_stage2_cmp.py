@@ -16,13 +16,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from s2_stage1_table import INF, first_fail, trigger_windows  # noqa: E402
-
+from s2_stage1_table import INF, first_fail, trigger_windows
 
 def stepped(r: dict) -> int:
     m = re.search(r"stepped (\d+)", r.get("shadowstep") or "")
     return int(m.group(1)) if m else 0
-
 
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -69,7 +67,6 @@ def main() -> int:
     if a.md:
         Path(a.md).write_text("\n".join(lines) + "\n\n" + "\n".join(rows) + "\n", encoding="utf-8")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

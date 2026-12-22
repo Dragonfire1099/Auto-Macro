@@ -1,5 +1,4 @@
-// E9 census (T264, observation only): --e9census, with the env E9CENSUS_FILE (appended) and E9CENSUS_TAG, writes at the load of a call, one line per (class, reason, activators): how many of the
-// objects that a formula (Dynamics::formula / autoAnchor) can still place are placed by the shadow's supply, and for the ones that are not, why. Nothing reads these tables; default off, nothing is counted.
+
 #pragma once
 #include <cstdio>
 #include <cstdlib>
@@ -9,14 +8,13 @@
 #include <mutex>
 #include <vector>
 #include <tuple>
-inline bool g_e9cOn = false;                         // --e9census
-inline std::map<int, std::string> g_e9cGroupWhy;      // group -> why the supply left it out / how it is supplied (trigshadow_live.hpp load loop)
-inline std::map<int, std::set<int>> g_e9cUnrunIds;    // group -> ids of the triggers the shadow does not run that name it (trigshadow.hpp finish)
+inline bool g_e9cOn = false;
+inline std::map<int, std::string> g_e9cGroupWhy;
+inline std::map<int, std::set<int>> g_e9cUnrunIds;
 inline void e9cWhy(int g, const char* s) { if (g_e9cOn) g_e9cGroupWhy[g] = s; }
-// Runtime side (observation only): which of the objects the formulas can place were really placed by one in this call (the touch formula's branch past the --noplaceformula gate, the autonomous closed form
-// not switched off by the gate), and which the gate took off the formulas (the supply / recording stands). Filled in dynamics.hpp's step; reported once, at the end of the process.
+
 inline std::set<int> g_e9cPlacedTouch, g_e9cPlacedAuto, g_e9cGoneTouch, g_e9cGoneAuto;
-inline std::mutex g_e9cMu;   // the step runs on several threads
+inline std::mutex g_e9cMu;
 inline void e9cMark(std::set<int>& s, int uid) { std::lock_guard<std::mutex> lk(g_e9cMu); s.insert(uid); }
 struct E9cObj { int uid; bool fT, fA, hit; std::string cls, why, act; };
 inline std::vector<E9cObj> g_e9cObj;

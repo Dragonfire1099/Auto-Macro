@@ -1,7 +1,7 @@
 """Writes dp/src/dp/collide_tmpl.gen.hpp: a player image (cube standing on the floor in a classic level) and the layer words the shadow starts from."""
 import csv, struct, sys
 
-base = sys.argv[2]   # the contact-pass trace (ctraw.csv) of a classic level
+base = sys.argv[2]
 out = sys.argv[1]
 want = 200
 for row in csv.reader(open(base, newline="")):
@@ -12,7 +12,7 @@ for row in csv.reader(open(base, newline="")):
     if t == want:
         parts = row[6].split(";")
         img = bytearray(bytes.fromhex(parts[0]))
-        # pointer fields hold uids in the harness' convention: clear them
+
         for off in (0x5e8, 0x5f0, 0x600, 0x608, 0x610, 0x618, 0x678, 0x680, 0x890):
             img[off:off + 8] = b"\0" * 8
         lay = [bytes.fromhex(p) for p in parts[2:7]]

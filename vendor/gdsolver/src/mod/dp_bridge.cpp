@@ -1,10 +1,4 @@
-// The mod's side of the solver core: dpbridge (dp_bridge.hpp), composed of the core's two copies.
-//
-// The core itself is compiled elsewhere, without Geode or cocos in scope: the first copy once for
-// both the CLI and the mod (dp/src/dpcore.cpp, library gdsolver_dpcore), the second in
-// dp_bridge2.cpp (gdsolver_dpcore2), both with the CLI's options (dp/CMakeLists.txt). This file
-// includes no dp/ header -- only their plain-C++ faces -- so the whole of the mod's contact with
-// the solver goes through dp_bridge.hpp, which mentions neither library.
+
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -34,33 +28,24 @@ SolveProgress progress() { return dpcore::progress(); }
 
 SolveOutcome outcome() { return dpcore::outcome(); }
 
-// ---- the plain search beside the ladder (cli.hpp PlainElsewhere) ---------------------------
-//
-// The second copy of the core (dp_bridge2.cpp) runs it on a thread of its own, writing to side
-// files next to the call's own; the ladder's take() moves them into place and copies the second
-// copy's outcome into this one's g_outcome, so that everything after -- step 5 of the ladder, and
-// the repair loop reading outcome() -- sees what the plain search in this copy would have left.
 namespace {
 
 struct Beside {
     bool enabled = false;
-    bool gamble = false;               // plainBeside(3): taken as soon as ready() holds
+    bool gamble = false;
     std::thread th;
     int rc = -1;
-    std::string out;                   // the call's --out
-    long long killsAt = 0;             // the second copy's envKillsTotal() when it started
-    // Written by the search's own thread as it finishes, read by the ladder's (ready()).
+    std::string out;
+    long long killsAt = 0;
+
     std::atomic<bool> done{false};
     std::atomic<bool> solved{false};
     std::atomic<long long> deepT{-1};
 };
 
-// The gamble's test (cli.hpp PlainElsewhere::ready): finished, and solved or no shallower than
-// the ladder's deepest death. A ladder none of whose attempts has died yet may still solve at the
-// first, so a plain search that did not solve is not taken before one has.
 bool gambleHolds(long long bestT);
 Beside g_beside;
-std::atomic<long long> g_besideKills{0};   // env kills of the plain searches that were taken
+std::atomic<long long> g_besideKills{0};
 
 std::string sidePath(const std::string& out) { return out + ".beside"; }
 
@@ -72,14 +57,12 @@ void removeSideFiles(const std::string& out) {
 
 bool besideStart(const std::vector<std::string>& argv) {
     if (!g_beside.enabled) return false;
-    // The checkpoint channel flies the plain search's checkpoints while it runs and waits for
-    // their judgement; the second copy has no such channel, so with it on the ladder searches the
-    // plain search itself.
+
     if (dpcore::checkEnabled()) return false;
     std::vector<std::string> a = argv;
     std::string out;
     for (size_t i = 0; i + 1 < a.size(); ++i) {
-        // outputs this does not move into place: leave such a call to the ladder
+
         if (a[i] == "--bands" || a[i] == "--snaplog" || a[i] == "--histstat") return false;
         if (a[i] == "--out") {
             out = a[i + 1];
@@ -93,7 +76,7 @@ bool besideStart(const std::vector<std::string>& argv) {
     g_beside.done.store(false);
     g_beside.solved.store(false);
     g_beside.deepT.store(-1);
-    second::takeOutput();   // nothing is left from a search before this one
+    second::takeOutput();
     second::cancel(false);
     g_beside.killsAt = second::envKillsTotal();
     g_beside.th = std::thread([a, csv = dpcore::levelCsv()] {
@@ -102,7 +85,7 @@ bool besideStart(const std::vector<std::string>& argv) {
         g_beside.solved.store(o.verdict == OutcomeSolved);
         g_beside.deepT.store(o.deepT);
         g_beside.done.store(true, std::memory_order_release);
-        // the gamble: stop the ladder's attempt in progress if this is already what it will take
+
         if (g_beside.gamble && gambleHolds(dpcore::ladderBestT()))
             dpcore::ladderStop();
     });
@@ -119,12 +102,11 @@ bool besideReady(long long bestT) { return gambleHolds(bestT); }
 
 int besideTake() {
     if (g_beside.th.joinable()) g_beside.th.join();
-    // what it printed, where the ladder's own plain search would have printed it
+
     const std::string said = second::takeOutput();
     std::fputs(said.c_str(), stdout);
     std::fflush(stdout);
-    // Only the files it wrote: a plain search that returned before writing a plan leaves the
-    // last attempt's in place, as it would have in this copy.
+
     std::error_code ec;
     const std::string side = sidePath(g_beside.out);
     if (std::filesystem::exists(side, ec)) std::filesystem::rename(side, g_beside.out, ec);
@@ -144,8 +126,6 @@ void besideDrop() {
     removeSideFiles(g_beside.out);
 }
 
-// ---- the instrument (plainBeside(2)): the plain search in both copies, compared --------------
-
 bool sameFile(const std::string& a, const std::string& b) {
     std::error_code ec;
     const bool ea = std::filesystem::exists(a, ec), eb = std::filesystem::exists(b, ec);
@@ -159,7 +139,6 @@ bool sameText(const char* a, const char* b) {
     return (a == nullptr) == (b == nullptr) && (a == nullptr || std::strcmp(a, b) == 0);
 }
 
-// The fields of two outcomes that differ, by name; empty when they agree.
 std::string outcomeDiff(const SolveOutcome& a, const SolveOutcome& b) {
     std::string d;
     auto f = [&](bool same, const char* name) {
@@ -206,18 +185,17 @@ std::string outcomeDiff(const SolveOutcome& a, const SolveOutcome& b) {
 }
 
 std::mutex g_checkM;
-std::string g_checkLast;   // the last comparison's line, until the caller takes it
+std::string g_checkLast;
 long long g_checked = 0, g_differed = 0;
 
 void besideCheck(int rc) {
     if (g_beside.th.joinable()) g_beside.th.join();
-    second::takeOutput();   // this copy printed its own
+    second::takeOutput();
     std::string d;
     auto add = [&](const std::string& s) { d += std::string(d.empty() ? "" : " ") + s; };
     if (rc != g_beside.rc) add("rc " + std::to_string(rc) + "/" + std::to_string(g_beside.rc));
     const std::string side = sidePath(g_beside.out);
-    // A plain search that writes no plan leaves the last attempt's in this copy's files and none
-    // in the side files: said as such rather than compared.
+
     std::error_code ec;
     if (!std::filesystem::exists(side, ec)) {
         add("noplan-beside");
@@ -239,7 +217,7 @@ void besideCheck(int rc) {
                   + " differ so far)";
 }
 
-}  // namespace
+}
 
 void plainBeside(int mode) {
     g_beside.enabled = mode > 0;
@@ -253,9 +231,7 @@ void plainBeside(int mode) {
 }
 
 bool releaseCaches() {
-    // The plain search beside the ladder runs on a thread of its own and is joined only when the
-    // ladder takes or drops it; while it may still be running, its copy's tables are in use. The
-    // first copy's caller (the loop's worker) is the mod's to rule out (repair.hpp).
+
     if (g_beside.th.joinable()) return false;
     dpcore::releaseCaches();
     second::releaseCaches();
@@ -290,14 +266,14 @@ bool passCheckpoint(unsigned long long call, std::size_t index) {
 
 void cancelSearch(bool on) {
     dpcore::cancel(on);
-    second::cancel(on);   // and the plain search beside the ladder, if one is running
+    second::cancel(on);
 }
 long long envKillsTotal() {
     return dpcore::envKillsTotal() + g_besideKills.load(std::memory_order_relaxed);
 }
 
 bool runBegin(int level, unsigned long long seed, std::string& why) {
-    // Both copies are asked before either opens: a refusal leaves neither half-begun.
+
     if (dpcore::runOpen()) return dpcore::runBegin(level, seed, why);
     std::string why2;
     if (!second::runBegin(level, seed, why2)) {
@@ -325,4 +301,4 @@ std::string coreVersion() { return dpcore::coreVersion(); }
 
 std::string defaultsProfile() { return dpcore::defaultsProfile(); }
 
-}  // namespace dpbridge
+}

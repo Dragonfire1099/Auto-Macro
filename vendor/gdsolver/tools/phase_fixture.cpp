@@ -1,15 +1,4 @@
-// GD-free fixture for src/mod/phase.hpp.
-//
-//   cl /std:c++17 /EHsc /I src tools\phase_fixture.cpp   (from a VS developer prompt)
-//
-// 1. Two threads. The main thread is "resetting"; the solver thread enters and leaves "resim" inside
-//    it. Nothing may be left behind (an earlier version saved the interrupted phase on the second
-//    thread and put it back with a fresh start time: a phantom "resetting" until the next switch).
-//    Both orders of leaving are checked, and the log carries each phase once with its own duration.
-// 2. endId ends one interval by its id, under one hold; the test seam forces another thread to begin a phase at
-//    the point between the check and the end, and that phase survives. A late end for an old interval never
-//    closes a later interval of the same name.
-// 3. A phase of a second or more is logged once, with its tick and iter; a short one is not.
+
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -19,7 +8,7 @@
 namespace p1 {
 inline std::vector<std::string> g_lines;
 inline void writeResult(const std::string& text, bool = false) { g_lines.push_back(text); }
-}  // namespace p1
+}
 
 #include "mod/phase.hpp"
 
@@ -37,12 +26,11 @@ static void ms(int n) { std::this_thread::sleep_for(std::chrono::milliseconds(n)
 static std::thread g_other;
 static void switchFromGap() {
     g_other = std::thread([] { phase::begin("next"); });
-    ms(100);   // under endIf the lock is held, so the other thread cannot get in before it has finished
+    ms(100);
 }
 
 int main() {
-    // 1a. main resets; the solver thread's resim begins and ends inside it. Main still shows "resetting",
-    //     and after main leaves nothing is left.
+
     {
         phase::Scope reset("resetting", 10, 1);
         ms(20);
@@ -51,13 +39,12 @@ int main() {
             ms(30);
         });
         ms(10);
-        CHECK(cur() == "resim");   // the entry that began last
+        CHECK(cur() == "resim");
         worker.join();
-        CHECK(cur() == "resetting");   // the worker's end restores nothing and invents nothing
+        CHECK(cur() == "resetting");
     }
     CHECK(cur().empty());
 
-    // 1b. the other order: the solver's phase outlives the reset; when it ends nothing is left of "resetting".
     {
         std::thread worker;
         {
@@ -67,13 +54,12 @@ int main() {
                 ms(80);
             });
             ms(20);
-        }   // main leaves while the worker is inside "resim"
+        }
         CHECK(cur() == "resim");
         worker.join();
-        CHECK(cur().empty());   // the old version restored "resetting" here, with a fresh t0
+        CHECK(cur().empty());
     }
 
-    // 1c. a long phase on the worker inside a short one on main: each is logged once with its own time.
     p1::g_lines.clear();
     {
         phase::Scope reset("resetting", 5, 2);
@@ -88,14 +74,12 @@ int main() {
         if (l.rfind("phase: resetting ", 0) == 0) ++nReset;
         if (l.rfind("phase: resim ", 0) == 0) ++nResim;
     }
-    // "resetting" lasted as long as the resim here (main waited), so both are real second-long phases; the
-    // point is each appears once and nothing is logged after both are gone.
+
     CHECK(nReset == 1 && nResim == 1);
     const size_t before = p1::g_lines.size();
     ms(50);
     CHECK(p1::g_lines.size() == before && cur().empty());
 
-    // 2. endId under one hold: another thread begins a phase at the gap; it is not ended.
     phase::end();
     const phase::Id startId = phase::begin("start");
     phase::g_testGap = switchFromGap;
@@ -103,32 +87,29 @@ int main() {
     g_other.join();
     phase::g_testGap = nullptr;
     CHECK(cur() == "next");
-    phase::end();   // main has no loose phase left; "next" belongs to the other thread
+    phase::end();
     CHECK(cur() == "next");
     {
-        std::thread t([] { phase::end(); });   // a new thread has no loose phase either
+        std::thread t([] { phase::end(); });
         t.join();
     }
     CHECK(cur() == "next");
-    // (the other thread's entry is ended by its id, which the fixture does not hold: end it through a Scope-less
-    // route by letting the process-wide state be replaced below.)
+
     phase::g_active.clear();
     CHECK(cur().empty());
 
-    // 2b. a stale id does not close the next interval of the same name.
     {
         phase::Scope first("x");
         const phase::Id old = first.id();
-        phase::endId(old);                // the watcher ended it...
+        phase::endId(old);
         CHECK(cur().empty());
-        phase::Scope second("x");         // ...a same-name restart gets a new id
+        phase::Scope second("x");
         CHECK(second.id() != old && cur() == "x");
-        phase::endId(old);                // a late end for the OLD interval
-        CHECK(cur() == "x");              // must not close the new one
+        phase::endId(old);
+        CHECK(cur() == "x");
     }
-    CHECK(cur().empty());   // both scopes have exited; the first was already gone
+    CHECK(cur().empty());
 
-    // 3. only a phase of a second or more is logged.
     p1::g_lines.clear();
     phase::begin("short", 5, 1);
     phase::end();

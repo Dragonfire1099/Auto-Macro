@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+
 """check_state_serial.py: the field table of the canonical serializer (dp/src/dp/state_serial.hpp DP_STATE_FIELDS) against the members of struct State (dp/src/dp/state.hpp).
 
 Run it after touching struct State. A member without a row, a row without a member, a different order, or a wrong kind (pointer / float / skipped) is an error (exit 1). The C++ side has a static_assert on the
@@ -11,7 +11,6 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.path.join(ROOT, 'dp', 'src', 'dp', 'state.hpp')
 SERIAL = os.path.join(ROOT, 'dp', 'src', 'dp', 'state_serial.hpp')
-
 
 def split_top(s):
     out, d, cur = [], 0, ''
@@ -28,7 +27,6 @@ def split_top(s):
     if cur.strip():
         out.append(cur.strip())
     return out
-
 
 def members():
     src = open(STATE, encoding='utf-8', errors='replace').read()
@@ -84,11 +82,9 @@ def members():
             res.append((k, nm))
     return res
 
-
 def table():
     src = open(SERIAL, encoding='utf-8').read()
     return [(m.group(1), m.group(2)) for m in re.finditer(r"X\('(.)',\s*(\w+)\)", src)]
-
 
 def families_check(names):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -103,7 +99,6 @@ def families_check(names):
         print('check_state_serial: tools/state_families.py names %s, which is not a member of State' % n)
         ok = False
     return ok
-
 
 def main():
     a, b = members(), table()
@@ -128,7 +123,6 @@ def main():
     if ok:
         print('check_state_serial: ok, %d members, every one in a family' % len(a))
     return 0 if ok else 1
-
 
 if __name__ == '__main__':
     sys.exit(main())

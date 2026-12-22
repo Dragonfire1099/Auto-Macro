@@ -1,13 +1,5 @@
 #pragma once
-// P7-1 (restructure draft section 7.16): is the placement of the moving geometry a function of the WORLD?  Observation only (--placetable, default off).
-//
-// The search places the moving objects (Obj::dynObj) once per GROUP (dx, frame, rev, fire signature, xc: model.prepare). P7 would place them once per WORLD (worldKeyOf(s, no camera, with tog / xgate)). This
-// instrument builds the table the reference version would give -- for every group of a layer, the placement of every dynamic object near it -- and asks, for each world that two or more groups of the layer hold
-// states of: do those groups place every dynamic object at the same place?  A world whose groups disagree is a world the key does not tell apart yet; the first disagreements are printed with the group keys,
-// so that what is missing from the key can be read off (the hypothesis: nothing is, for a world no player-lock Move acts on).
-//
-// A group's states can belong to several worlds (a group is wider than a world: restructure draft 7.11), so a group is entered once under each of its worlds. A placement is the dynamic objects' (uid, x, y, dx, dy)
-// in the LEVEL's frame (a rotated gameplay frame is undone), sorted by uid, hashed twice: over every object, and over the objects no player-lock Move acts on (the P7 key for lock groups is a separate step).
+
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -28,18 +20,18 @@ namespace dp {
 struct PlaceObs {
     bool on = false;
     struct Ent { int32_t uid; double x, y, dx, dy; };
-    struct G { uint64_t pdAll = 0, pdFree = 0; std::vector<Ent> ents; float dx = 0.f; int frame = 0, rev = 0; uint64_t fsig = 0; int xc = 0; size_t states = 0; double gx = 0.0; };   // gx: the group's own x (where its slowest-to-fastest members end up)
+    struct G { uint64_t pdAll = 0, pdFree = 0; std::vector<Ent> ents; float dx = 0.f; int frame = 0, rev = 0; uint64_t fsig = 0; int xc = 0; size_t states = 0; double gx = 0.0; };
     long long lastT = -2;
     std::vector<G> groups;
-    std::unordered_map<uint64_t, std::vector<int>> byWorld;   // world key -> indices into groups
+    std::unordered_map<uint64_t, std::vector<int>> byWorld;
     std::unordered_set<int32_t> lockUids;
     bool lockInit = false;
-    // totals
+
     long long layers = 0, groupsSeen = 0, worldPairs = 0, worldsSeen = 0, shareable = 0, equalAll = 0, conflictAll = 0, conflictFree = 0, conflictLockOnly = 0, noDyn = 0;
-    long long conflictRelX = 0, conflictOther = 0, otherFree = 0;   // a conflict is "relX" when every differing object differs only in x and (x - the group's x) is the same in both groups; "other" otherwise
-    std::map<int32_t, long long> uidConflict;   // uid -> worlds in which two groups placed it differently
+    long long conflictRelX = 0, conflictOther = 0, otherFree = 0;
+    std::map<int32_t, long long> uidConflict;
     int shown = 0;
-    // which part of the group key, added to the world, makes the placement a function: a world is "split" under a subset S of (dx, frame, rev, xc, fsig) when two groups that agree on S disagree on the placement
+
     static constexpr int kSubsets = 8;
     static const char* subsetName(int i) { static const char* n[kSubsets] = {"W", "W+dx", "W+dx+frame+rev", "W+dx+frame+rev+xc", "W+dx+frame+rev+fsig", "W+frame+rev+xc+fsig", "W+dx+xc+fsig", "W+dx+frame+rev+xc+fsig"}; return n[i]; }
     static uint64_t subsetKey(int i, const G& g) {
@@ -53,7 +45,7 @@ struct PlaceObs {
         return h;
     }
     long long splitWorlds[kSubsets] = {0, 0, 0, 0, 0, 0, 0, 0};
-    long long placedGroups = 0, distinctPlacements = 0, placedGroupsFree = 0, distinctFree = 0;   // groups with a dynamic object, and how many different placements (whole / without lock-moved objects) they make in their layer
+    long long placedGroups = 0, distinctPlacements = 0, placedGroupsFree = 0, distinctFree = 0;
 
     static uint64_t mix(uint64_t h, uint64_t v) { h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2); return h * 0xff51afd7ed558ccdULL; }
     static uint64_t bits(double d) { uint64_t u; std::memcpy(&u, &d, 8); return u; }
@@ -133,7 +125,7 @@ struct PlaceObs {
             if (allSame) { ++equalAll; continue; }
             ++conflictAll;
             if (!freeSame) ++conflictFree; else ++conflictLockOnly;
-            // which objects differ (against the first group), and the first few cases in full
+
             const G& a = groups[(size_t)gs[0]];
             std::unordered_set<int32_t> diffUids;
             bool anyOther = false, anyOtherFree = false;
@@ -187,4 +179,4 @@ struct PlaceObs {
 };
 inline PlaceObs g_placeObs;
 
-}  // namespace dp
+}

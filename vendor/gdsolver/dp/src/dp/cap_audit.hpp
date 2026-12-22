@@ -12,21 +12,6 @@
 
 namespace dp {
 
-// --capaudit (default off; print only -- nothing here is read back by the search, so the plan is the same with the flag on or off).
-//
-// What the alive cap does to the WORLDS of a layer (restructure draft 7.6, P5-3). The cap is one count for the whole layer; it keeps states by a water-fill over classes (search_dp.hpp classOf) and a stride
-// inside each class, and knows nothing of worlds. On every --capauditevery-th layer the cap cut, the layer's states are grouped by worldKeyOf (the derived world key, with the camera summary), and the kept set
-// (keepIdx) is laid over it:
-//   worlds       distinct world keys among the layer's states (the pre-cap frontier `nxt`)
-//   wiped        worlds none of whose states the cap kept (their states are all dropped)
-//   wipedStates  the states those worlds held
-//   kept ratio   per world, kept / held: 0, (0, 25 %), [25, 50 %), [50, 100 %), 100 %
-// per 2000-tick bucket of the layer's tick, and in all.
-//
-// WHICH WORLD (audit AUD-861): the key is worldKeyOf (touch history, item counts, rotation queue, and the camera summary dxHist) plus State::tog / xgate when the capaudit asks for them. Only components the run
-// actually UPDATES count: dxHist is kept only under --worldkey (without it the camera part is always 0, so the "world" is coarser than the full key), tog / xgate in every run. worldKeyOf itself
-// does not read tog / xgate, so capaudit mixes them in. capAuditPrint states which components were live in the run; a result from a run without them is a result for a COARSE world and says nothing about
-// the full key (a wiped-world count there is a lower bound for it).
 inline bool g_capAudit = false;
 inline int g_capAuditEvery = 10;
 
@@ -35,14 +20,12 @@ struct CapAuditBucket {
     long long ratio[5] = {0, 0, 0, 0, 0};
 };
 struct CapAuditStats {
-    long long capped = 0;   // layers the cap cut
-    long long sampled = 0;  // ...of which looked at
+    long long capped = 0;
+    long long sampled = 0;
     std::map<long long, CapAuditBucket> bk;
 };
 inline CapAuditStats g_capAuditStats;
 
-// One capped layer. `states` = the pre-cap layer, `keep` = indices into it of the states the cap kept. Pure besides the counters.
-// the world of a state as capaudit counts it
 inline uint64_t capAuditWorld(const State& s, bool withCamera) {
     uint64_t k = worldKeyOf(s, withCamera);
     k ^= (s.tog.w[0] * 0x9E3779B97F4A7C15ull) ^ (s.tog.w[1] * 0xC2B2AE3D27D4EB4Full) ^ (s.xgate * 0x165667B19E3779F9ull);
@@ -55,7 +38,7 @@ inline void capAuditLayer(long long t, const std::vector<State>& states, const s
     ++g_capAuditStats.sampled;
     std::vector<uint8_t> kept(states.size(), 0);
     for (uint32_t i : keep) if (i < kept.size()) kept[i] = 1;
-    std::unordered_map<uint64_t, std::pair<uint32_t, uint32_t>> w;   // world key -> (states, kept)
+    std::unordered_map<uint64_t, std::pair<uint32_t, uint32_t>> w;
     w.reserve(states.size() / 4 + 8);
     for (size_t i = 0; i < states.size(); ++i) {
         auto& e = w[capAuditWorld(states[i], withCamera)];
@@ -102,4 +85,4 @@ inline void capAuditPrint() {
                     100.0 * (double)tot.wipedStates / (double)tot.states, 0.1 * (double)tot.maxShareMilli, tot.ratio[0], tot.ratio[1], tot.ratio[2], tot.ratio[3], tot.ratio[4]);
 }
 
-}  // namespace dp
+}

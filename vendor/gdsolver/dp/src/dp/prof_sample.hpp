@@ -1,8 +1,4 @@
-// DPSAMPLE=<file>: a poor man's CPU sampler for the solver's own code (print / file only, nothing the search reads).
-// A thread wakes every few milliseconds, suspends each other thread of the process for the length of GetThreadContext, and keeps the instruction pointer of the ones that stand
-// inside this module (the game's own threads, the kernel and the idle threads are left out). flush() appends the call's samples to the file as 32-bit module offsets, a call to
-// a header [magic 'DPSM', module size, count]; the offsets are resolved to function and line offline against the module's pdb (the resolving script is a private lab tool, not part of this tree).
-// DPSAMPLE_MS sets the period (default 4).
+
 #pragma once
 #ifdef _WIN32
 #include <algorithm>
@@ -21,13 +17,13 @@
 #endif
 #include <windows.h>
 #include <tlhelp32.h>
-#ifdef near   // minwindef.h's empty near / far: the solver has members of those names (StepCtx::near)
+#ifdef near
 #undef near
 #endif
 #ifdef far
 #undef far
 #endif
-#ifdef NEAR   // ...and Dynamics::NEAR
+#ifdef NEAR
 #undef NEAR
 #endif
 #ifdef FAR
@@ -44,7 +40,7 @@ inline std::thread g_thread;
 inline uintptr_t g_base = 0;
 inline uint32_t g_size = 0;
 inline std::atomic<bool> g_started{false};
-inline std::mutex g_mu;   // between the sampler's push and flush's copy (no thread of the solver ever takes it)
+inline std::mutex g_mu;
 
 inline void loop(int ms) {
     const DWORD self = GetCurrentThreadId(), pid = GetCurrentProcessId();
@@ -89,7 +85,7 @@ inline void start() {
     const auto* dos = (const IMAGE_DOS_HEADER*)g_base;
     const auto* nt = (const IMAGE_NT_HEADERS*)(g_base + (uintptr_t)dos->e_lfanew);
     g_size = (uint32_t)nt->OptionalHeader.SizeOfImage;
-    g_buf.assign((size_t)1 << 24, 0u);   // 16 M samples (64 MiB)
+    g_buf.assign((size_t)1 << 24, 0u);
     int ms = 4;
     if (const char* m = std::getenv("DPSAMPLE_MS")) ms = std::max(1, std::atoi(m));
     g_run = true;
@@ -97,7 +93,6 @@ inline void start() {
     g_thread.detach();
 }
 
-// the samples since the last flush, appended to the file; the sampler keeps running
 inline void flush() {
     if (!g_run.load()) return;
     const char* f = std::getenv("DPSAMPLE");
@@ -112,8 +107,8 @@ inline void flush() {
     }
 }
 
-}  // namespace psamp
-}  // namespace dp
+}
+}
 #else
 namespace dp { namespace psamp { inline void start() {} inline void flush() {} } }
 #endif

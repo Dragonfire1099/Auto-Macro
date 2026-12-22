@@ -1,4 +1,4 @@
-// cam_y_portal_check: dp/src/dp/cam_y_portal.hpp against values read from the dumps (t2\portalcam2.py): (mode, portal world y, noSnap) -> the dump's c1ec.
+
 #include <cstdio>
 #include "dp/cam_y_portal.hpp"
 using namespace dp::gdcam;

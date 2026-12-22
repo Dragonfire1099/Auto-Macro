@@ -14,16 +14,6 @@
 
 namespace solver {
 
-// GD's GameObject::getSaveString (2.2091: win 0x29c200) writes key 57 by reading all ten words of GameObject::m_groups whenever m_groupCount > 0.
-// The array is not always ten words long: Advanced Follow triggers were seen with one group in a heap block of two bytes, and on one custom level the
-// read past such a block reached an unmapped page and crashed the game while the mod was dumping the level. So for the length of such a call the
-// object is lent ten words of the mod's own: its first m_groupCount groups, then zeros. The object gets its pointer back when this goes out of scope.
-//
-// Of the object's own array only the first m_groupCount words are read, here and in the report: what lies past them may be anyone's memory. An object
-// whose count is outside 0..10, or whose groups under the count cannot be read (no array, or not in readable memory), is reported on a `savegroups:`
-// line to `say`, the first kLines of a game run.
-//
-// Object: anything with m_groups (a std::array<short, 10>*), m_groupCount, m_uniqueID and m_objectID (GameObject; a stand-in in a test).
 template <class Object>
 class LentGroups {
 public:
@@ -58,7 +48,6 @@ public:
 private:
     static constexpr int kLines = 20;
 
-    // how many of the `want` words at p lie in committed, readable pages (the words are not read: the pages are asked about)
     static int readableWords(const short* p, int want) {
         if (!p) return 0;
 #ifdef _WIN32
@@ -83,4 +72,4 @@ private:
     std::array<short, 10>* const m_held;
 };
 
-} // namespace solver
+}

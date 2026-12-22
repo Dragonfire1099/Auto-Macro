@@ -1,8 +1,4 @@
-// collide_test: dp/src/dp/collide.hpp against the game's own entry / exit bytes of the collision pass (mod cfg ctraw=t0,t1 -> ctraw.csv).
-//   collide_test <ctraw.csv> <objrects.txt> [--from T] [--to T] [--show N] [--mask name,...] [--verbose]
-// For every row it builds the player image and layer words from the entry bytes, runs the ported pass on the objects around the player, and compares
-// the exit bytes field by field (4-byte words). Prints the words that differ and how many ticks each differs on.
-//   cl /std:c++17 /O2 /EHsc /I dp/src tools/collide_test.cpp
+
 #include "dp/collide.hpp"
 
 #include <cstdio>
@@ -44,7 +40,6 @@ struct Row {
 
 static const size_t kPtrOffs[] = {0x5e8, 0x5f0, 0x600, 0x608, 0x610, 0x618, 0x678, 0x680, 0x890};
 
-// image + pointer uids -> the in-image convention (uid + 1, 0 = null)
 static Mem makeImage(const std::vector<uint8_t>& p, const std::string& rest) {
     Mem m(p.size());
     m.b = p;
@@ -100,7 +95,7 @@ int main(int argc, char** argv) {
         else if (a == "--only-supported") onlySup = true;
         else if (a == "--skip-start") skipStart = true;
     }
-    // objects
+
     std::vector<GObj> objs;
     {
         std::ifstream f(argv[2]);
@@ -134,7 +129,7 @@ int main(int argc, char** argv) {
             objs.push_back(o);
         }
     }
-    // The box of a rotated object: the per-id ratio of the unrotated hitbox to (w0, h0), read off the instances that are not rotated (or whose rotation can be solved).
+
     {
         std::map<int, std::pair<float, float>> ratio;
         for (auto& o : objs) {
@@ -168,14 +163,14 @@ int main(int argc, char** argv) {
     long long unsup = 0, diedMismatch = 0;
     std::map<int, long long> unsupBy;
     dp::FlatSet<int> gate; long long gateTick = -10;
-    dp::FlatSet<int> ever;   // the once-per-contact gate carried from the previous tick when the rows are consecutive
+    dp::FlatSet<int> ever;
     while (std::getline(f, line)) {
         const auto v = split(line, ',');
         if (v.size() < 8) continue;
         Row r;
         r.tick = std::atoll(v[1].c_str());
         if (r.tick < from || r.tick > to) continue;
-        if (skipStart && r.tick <= 13) continue;   // the first thirteen ticks of a run: the game returns 1 from the pass while the level is still starting
+        if (skipStart && r.tick <= 13) continue;
         r.who = std::atoi(v[2].c_str());
         r.dt = (float)std::atof(v[3].c_str());
         r.ignore = std::atoi(v[4].c_str()) != 0;
@@ -188,7 +183,7 @@ int main(int argc, char** argv) {
         Ctx c(pimg);
         c.L = makeLayer(v[6]);
         c.objs = &objs;
-        // candidates: everything whose rect is within 80 px of the player, in uid order
+
         float px, py, pw, ph;
         playerRect(pimg, px, py, pw, ph);
         std::vector<GObj*> cand;
@@ -207,7 +202,7 @@ int main(int argc, char** argv) {
         if ((rv != 0) != (r.ret != 0)) ++diedMismatch;
         for (size_t o = 0; o + 4 <= pimg.b.size(); o += 4) {
             if (!skipRow && std::memcmp(pimg.b.data() + o, gimg.b.data() + o, 4) != 0) {
-                // ignore the sprite / node words the port does not model
+
                 if ((o >= 0x358 && o < 0x370) || (o >= 0x9c && o < 0xa8) || (o >= 0x110 && o < 0x120) || (o >= 0x38 && o < 0x40) || o < 0x30 || (o >= 0xa88 && o < 0xa90) || (o >= 0xa58 && o < 0xa60) || (o >= 0x908 && o < 0x909) || (o >= 0x40 && o < 0x48) || (o >= 0x8c && o < 0x9c) || (o >= 0x980 && o < 0x981)) continue;
                 diffTicks[o]++;
                 if (diffAt[o].size() < 6) diffAt[o].push_back(r.tick);

@@ -1,36 +1,14 @@
-#Requires -Version 5.1
-<#
-.SYNOPSIS
-  Prove that two builds of the solver behave identically.
 
-.DESCRIPTION
-  Runs both executables over the same suite and compares the produced plan,
-  trace and band files byte for byte. This is the acceptance instrument for
-  behaviour-preserving changes to dp/ (see rule 3 in CLAUDE.md): a
-  refactoring that is really a refactoring produces identical bytes.
-
-  Two kinds of case:
-    replay  re-simulate a known solution (exercises the physics, not the search)
-    cold    solve from tick 0 with a bounded horizon (exercises the search too)
-
-  stdout is compared as well, ignoring the lines that name the executable or a
-  wall-clock duration.
-
-.EXAMPLE
-  # after rebuilding, against the frozen reference
-  tools\equiv_check.ps1 -OldExe <frozen copy>\leveldp_ref.exe `
-                        -NewExe build\dp\RelWithDebInfo\leveldp.exe
-#>
 [CmdletBinding()]
 param(
-    # The reference build. Keep frozen copies of it; never compare against a
-    # binary that may be rebuilt under you.
+
+
     [string]$OldExe,
     [string]$NewExe = 'build\dp\RelWithDebInfo\leveldp.exe',
     [string]$OutDir = "$env:TEMP\gdsolver-equiv",
-    # Solutions live in the repository; the level dumps live in the private lab.
+
     [string]$Data = 'data',
-    # gdtas.paths decides where (GDSOLVER_LAB, or its default beside the repository).
+
     [string]$LevelData = $(python -c "import sys; sys.path.insert(0, 'py'); from gdtas.paths import LEVEL_DATA; print(LEVEL_DATA)"),
     [int[]]$ReplayLevels = @(1, 16, 18, 20, 22),
     [int[]]$ColdLevels = @(1..22),
@@ -51,8 +29,8 @@ function LevelArgs([int]$lv) {
     return $a
 }
 function GroupsArgs([string]$plan) {
-    # The overriding order matters and must match the driver's: base, then the
-    # deep (nodeath) recording, then the live one, then the ride bank.
+
+
     $a = @()
     foreach ($suf in '.groups.txt', '.groups.deep.txt', '.groups.live.txt', '.groups.bank.txt') {
         $p = "$plan$suf"
@@ -82,9 +60,9 @@ function RunCase([string]$name, [string[]]$argsTemplate) {
             $verdict += "SAME$suf"
         } else { $verdict += "DIFF$suf"; $ok = $false }
     }
-    # Each side writes to its own files and is its own executable, so the paths
-    # and timings in stdout differ by construction: normalise those away and
-    # compare what is left, which is the run's actual report.
+
+
+
     $skip = '\bsec\b|\bms\b|elapsed|wall'
     $norm = {
         param($line, $base)

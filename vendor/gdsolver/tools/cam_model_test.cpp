@@ -1,4 +1,4 @@
-// cam_model_test <flight dir> <level.lvl>: dp/src/dp/cam_model.hpp (camera X) along the flight's own x track against the recorded camtrace.csv: bit-exact fractions of the zoom and of camPX, and the tick ranges it is off.
+
 #include "dp/cam_model.hpp"
 #include <cstring>
 #include <map>
@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
     for (int i = 3; i + 2 < argc; ++i) if (!std::strcmp(argv[i], "--at")) { atA = std::atoll(argv[i + 1]); atB = std::atoll(argv[i + 2]); atS = i + 3 < argc ? std::atoll(argv[i + 3]) : 1; }
     std::string emitPath; for (int i = 3; i + 1 < argc; ++i) if (!std::strcmp(argv[i], "--emit")) emitPath = argv[i + 1];
     std::ofstream emit; if (!emitPath.empty()) { emit.open(emitPath); emit << "attempt,tick,camPX,camPY,zoom,layerX,layerY\n"; }
-    // --live <csv> <group>: the rows (tick,x,y; a row when the object moved) of the first object of a follow Static's target group, from the same flight's grouptrace -- what the shadow hands to the model in the dp
+
     std::map<long long, std::pair<float, float>> LV; int liveG = 0;
     for (int i = 3; i + 2 < argc; ++i) if (!std::strcmp(argv[i], "--live")) {
         std::ifstream f(argv[i + 1]); std::string l; std::getline(f, l); liveG = std::atoi(argv[i + 2]);
@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
     }
     dp::gdcam::CamState s;
     long long n = 0, zb = 0, pb = 0, p3 = 0, p2 = 0, p05 = 0, unc = 0, nc = 0, pbc = 0, p3c = 0;
-    std::vector<std::pair<long long, long long>> bad;   // ranges where certain-camera ticks are off by >= 0.5
+    std::vector<std::pair<long long, long long>> bad;
     long long rs = -1, re = -1, offZoomOk = 0, offZoomBad = 0;
     for (const auto& kv : X) {
         const long long t = kv.first;
@@ -45,9 +45,9 @@ int main(int argc, char** argv) {
         dp::gdcam::CamLive lv;
         if (liveG > 0 && !LV.empty()) { auto it = LV.upper_bound(t); if (it != LV.begin()) { --it; lv.okPos = true; lv.pg = liveG; lv.px = it->second.first; lv.py = it->second.second; } }
         float px = M.step(s, kv.second, &z);
-        if (s.liveNeed || s.liveYNeed) M.resolveLive(s, lv, &px);   // the dp steps the shadow between the two; here the recorded row of the same tick stands for it
+        if (s.liveNeed || s.liveYNeed) M.resolveLive(s, lv, &px);
         if (r == R.end()) continue;
-        if (emit.is_open()) {   // the HYBRID camtrace: the model's camera on the ticks it calls certain, the recording's on the others (what a perfect fallback gives; for trig_replay --camtrace)
+        if (emit.is_open()) {
             if (!s.uncertain) { char buf[160]; std::snprintf(buf, sizeof buf, "1,%lld,%.9g,0,%.9g,0,0\n", t, (double)px, (double)z); emit << buf; }
             else emit << r->second.line << "\n";
         }

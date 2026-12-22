@@ -1,24 +1,5 @@
 #pragma once
-// The replay panel: GD's own record of the deepest verified attempt, played in a corner of the screen while the
-// search is working. (The pure half -- the readers, the clipping, the silhouettes -- is replay_panel_geom.hpp.)
-//
-// WHAT IS PLAYED. Not the model's guess: the rows `anchors::g_deepest` holds, which the player wrote as each tick of
-// the attempt ended, so any place the model was wrong and GD's state was taken instead is already in them. The one part that is the
-// model's is the end of the path: the plan the solver's latest search found, joined on from its anchor and drawn in its own colour
-// (with the last few plans as ghosts beside it, each a figure of its player's mode). The level
-// is `dpsolve::g_csv` (the table the session opened, not the sliced copy the scene may hold), the moving geometry is the run's
-// own recording (`dp_groups.txt`, the deepest replay's), and the points where a fixup says the model parted from GD
-// are marked on the bar and ringed as the path passes them.
-//
-// WHERE. The free area from the middle of the screen to the top-right: the overlay column keeps the left edge, the
-// iteration map's strip the bottom-right. One CCDrawNode child of the scene, CPU-clipped to the panel's box.
-//
-// WHEN. On by default (cfg replaypanel), the key turns it off, and only while a solve runs: the showing of the solution
-// is a replay and the panel is not drawn there. Both ends of a solve empty it.
-//
-// Replay panel boundaries. It writes nothing that the solver reads, holds no pointer into the game, takes the main thread's
-// copy of the rows once per change and does its file reading and parsing on one background thread per input. Off, or
-// outside a solve, a frame costs a few tests.
+
 #include <chrono>
 #include <filesystem>
 #include <future>
@@ -34,19 +15,10 @@ namespace replaypanel {
 
 namespace pg = panelgeom;
 
-// Tags are looked up with getChildByTag on the scene, where every overlay hangs, so they must not repeat one another's:
-// 0x51D50.. are hud.hpp's, 0x51D60.. itermap's, 0x51D70 touch_controls' PAD_TAG, 0x51D71 progress_bars' BAR_TAG, 0x51D90 takeover_buttons'. (The panel
-// first took 0x51D70/71, and its label lookup returned the progress bar: a CCLabelBMFont cast on another node.)
 constexpr int PANEL_TAG = 0x51D80;
 constexpr int LABEL_TAG = 0x51D81;
 constexpr int TOUCH_TAG = 0x51D82;
 
-// What the panel plays, and whether: cfg `replaypanel` is the start (0 off, 1 the whole verified path -- the default --, 2 its last
-// stretch; 3 was the model's plan as a mode of its own and now means 1) and the key (Tab) goes round full -> recent -> off -> full.
-// -1 = follow cfg. The model's plan is not a mode: whenever the solver has found one, the path played is GD's own up to the anchor of
-// the solver's latest search and, from there, the walk the model made of the plan (`dp_tail.txt.trace.csv`) -- what the model believes
-// the plan does, drawn in its own colour -- joined to the verified path as its last part. It may differ from what GD will do; it is a
-// view of the planning, and nothing the solver reads.
 enum Mode { Full = 0, Recent = 1, Off = 2 };
 inline int g_modePref = -1;
 inline int mode() {
@@ -58,10 +30,6 @@ inline const char* modeName() {
     return mode() == Full ? "full" : mode() == Recent ? "recent" : "off";
 }
 
-// ------------------------------------------------------------------ reading a file the solver may be writing
-
-// The whole file, opened so that the solver can still replace or delete it while this holds it (a plain ifstream shares
-// read and write but not delete, and the loop removes and re-copies its recordings). Empty when it cannot be read.
 inline std::string readShared(const std::string& path, size_t cap = (size_t)512 << 20) {
     std::string out;
 #ifdef GEODE_IS_WINDOWS
@@ -99,8 +67,6 @@ inline std::string readShared(const std::string& path, size_t cap = (size_t)512 
     return out;
 }
 
-// ------------------------------------------------------------------ what the panel holds
-
 struct LevelJob {
     std::string sig;
     std::shared_ptr<const pg::Level> level;
@@ -108,7 +74,7 @@ struct LevelJob {
     double ms = 0.0;
 };
 struct MoversJob {
-    std::shared_ptr<const pg::Level> level;     // the level the rows' object indices are into
+    std::shared_ptr<const pg::Level> level;
     std::shared_ptr<const pg::Movers> movers;
     long long serial = -1, depth = -1;
     double ms = 0.0;
@@ -117,114 +83,94 @@ struct MoversJob {
 struct PlanJob {
     std::shared_ptr<const pg::Ghost> model;
     long long size = -1, mtime = 0;
-    long long gen = -1;                          // State::planGen when the job was started
+    long long gen = -1;
     double ms = 0.0;
 };
 
 struct State {
-    // the level
-    std::string levelSig;                        // dpsolve::g_csvSig of the table in `level` ("" = none read)
+
+    std::string levelSig;
     std::shared_ptr<const pg::Level> level;
     std::future<LevelJob> levelJob;
-    // GD's path (the deepest verified attempt), and the path shown: that with the model's plan joined on from the anchor
+
     std::shared_ptr<const pg::Track> gdTrack;
     std::shared_ptr<const pg::Track> track;
-    // The model's plans: a ring of the last cfg `replaypanelplans` of them (newest first), each a walk the solver's search made
-    // of the plan it found; the deepest is the one in use (`planShown`: the path is built from it and the camera follows it, the
-    // rest are drawn beside it as ghosts). A change of the one in use waits for the clock to start over, so a viewer is not taken
-    // off a replay half way. `planStub` is a walk of a few ticks (a search doomed from its anchor), kept for when there is nothing
-    // else. The file's stamp lets it be read again only when it changed, and `planStale` is the stamp it had when the solve (or
-    // the level) began: a file that old is the last level's, and is never read.
+
     std::vector<std::shared_ptr<const pg::Ghost>> ring;
     std::shared_ptr<const pg::Ghost> planStub, planShown;
-    const pg::Ghost* lastPlan = nullptr;         // the plan the shown path was built with (compared, never read)
+    const pg::Ghost* lastPlan = nullptr;
     std::future<PlanJob> planJob;
-    long long planGen = 0;                       // bumped by resetPath(): a job started before it read the last level's file
+    long long planGen = 0;
     long long planSize = -1;
     long long planMtime = 0;
     long long planStaleSize = -2, planStaleMtime = 0;
     long long plansRead = 0;
-    bool planSaid = false;                       // the first plan that was long enough to keep has been logged
+    bool planSaid = false;
     std::chrono::steady_clock::time_point planPolled = std::chrono::steady_clock::now();
     long long trackSerial = -2;
     size_t trackSrcRows = 0;
-    long long staleSerial = -3;                  // the solver's rows when the last level / solve ended: not the new one's
+    long long staleSerial = -3;
     size_t staleRows = 0;
-    // the run's recording of the moving geometry
+
     std::shared_ptr<const pg::Movers> movers;
-    std::vector<int> moverOf;                    // object index -> index in movers->m, -1 for a static one
-    long long moversSerial = -1, moversDepth = -1;   // the recording's attempt and depth that were read
-    long long askedSerial = -2, askedDepth = -2;     // ...and the pair last asked for (so one failure is not retried every frame)
+    std::vector<int> moverOf;
+    long long moversSerial = -1, moversDepth = -1;
+    long long askedSerial = -2, askedDepth = -2;
     std::future<MoversJob> moversJob;
-    // the corrections
+
     std::vector<pg::Mark> marks;
     size_t fixupsSeen = (size_t)-1;
-    // the clock and the camera
+
     bool clockOn = false;
-    pg::Clock clock;                             // where in the stretch the picture is
+    pg::Clock clock;
     std::chrono::steady_clock::time_point last;
-    pg::Camera cam;                              // eased toward the player's y; off = snap on the next frame
-    // where the panel's left edge is: it keeps clear of the overlay's text and only moves right within a solve, so a
-    // line that grows and shrinks does not make the picture breathe
+    pg::Camera cam;
+
     float leftEdge = 0.f;
-    // bookkeeping
+
     bool wasSolving = false;
-    int levelId = -1;                            // g_cfg.levelId the panel is holding data for (-1 = none yet)
-    bool visible = false;                        // the nodes are shown (so they need hiding when it goes off)
+    int levelId = -1;
+    bool visible = false;
     long long frames = 0;
     double usSum = 0.0;
-    long long runFrames = 0;                     // frames drawn and their cost since the panel was last emptied
+    long long runFrames = 0;
     double runUs = 0.0;
-    long long runSkipped = 0;                    // ...and frames left alone because the game was busy
-    // The frame interval: a frame that follows a long one is not drawn (see update)
+    long long runSkipped = 0;
+
     std::chrono::steady_clock::time_point lastFrame = std::chrono::steady_clock::now();
-    bool drawn = false;                          // something has been emitted since the panel was last emptied
-    bool held = false;                           // the picture is held because the game is busy
-    // The frame census of the last kStatEverySec seconds the panel was on screen: the gaps between frames, and how many
-    // were drawn / held. Logged now and then, so a run's log says how the panel kept up without waiting for the solve to
-    // end (a worker's session ends without the panel being emptied).
+    bool drawn = false;
+    bool held = false;
+
     std::chrono::steady_clock::time_point statSince = std::chrono::steady_clock::now();
-    long long statFrames = 0, statHeld = 0, statOver40 = 0;   // ...and the frames over 40 ms (what the old threshold held)
+    long long statFrames = 0, statHeld = 0, statOver40 = 0;
     double statGapSum = 0.0, statGapMax = 0.0;
-    // what the keys do to it while the screen is dark
-    bool paused = false;                         // F2: the clock stands still
-    int speedIdx = -1;                           // the pace, a notch of WATCH_SPEEDS (-1 = from cfg when first wanted)
-    bool owning = false;                         // on screen with a path to play: the transport keys are the panel's
-    std::string lastText;                        // the status line that goes with the held picture
-    // the mouse: where the panel stood on the last frame it was drawn (a press is tested against it), and a drag in progress
+
+    bool paused = false;
+    int speedIdx = -1;
+    bool owning = false;
+    std::string lastText;
+
     cocos2d::CCRect box;
     bool boxValid = false;
     bool dragging = false;
-    bool dragWasPaused = false;                  // F2's stop, put back when the drag ends (a drag stops the clock under the finger)
-    long long dragEvents = 0;                    // presses taken since the panel was last emptied (the log says the first few)
-    // cfg humanveto: the person's view of the picture and the box being drawn or the picture being moved (screen points)
+    bool dragWasPaused = false;
+    long long dragEvents = 0;
+
     float zoom = 1.f;
     bool freeView = false;
     float freeCx = 0.f, freeCy = 0.f;
-    int hvDrag = 0;                              // 0 none, 1 drawing a box, 2 moving the picture
+    int hvDrag = 0;
     float hvX0 = 0.f, hvY0 = 0.f, hvX1 = 0.f, hvY1 = 0.f;
     std::vector<pg::FrameIn::VBox> humanBoxes, phantomBoxes;
-    std::string hvStamp;                         // file size + time of the box file last read
+    std::string hvStamp;
     bool followKeyWas = false;
 };
 inline State g_s;
 
-// A frame that comes this long after the one before it is a frame of a game that is busy (the fast loop's batches, a section
-// search's slices, a recording pass: 50 ms to seconds a frame on a heavy level, against 16.7 ms when it is only waiting for the
-// search). The panel is an animation, and an animation drawn on frames like those jerks; it is held where it was instead.
-//
-// How long that is follows the frame budget (cfg framebudgetms): a batch is cut at the budget, so a frame of a game that
-// is flying lasts the budget plus what the frame costs; only a frame well past that is the game being busy with something
-// else. The panel used to hold at 40 ms: with a 100 ms budget that was every frame of a flight, and with a section search
-// running (it hands the frame back every 50 ms, cfg secslicems, so its frames come at 54 ms) every frame of the search.
-// With the budget at 30 ms a flight's frames come at 30-45 ms, and 80 ms leaves the search's slices a margin: the panel
-// keeps moving through both, at 20-30 frames a second.
 inline double busyMs() { return std::max(80.0, 2.0 * g_cfg.frameBudgetMs); }
 inline std::string planPath() { return std::string(DATA_DIR) + "/dp_tail.txt.trace.csv"; }
-constexpr double kStatEverySec = 30.0;           // the frame census is logged this often while the panel is on screen
+constexpr double kStatEverySec = 30.0;
 
-// The stretch played: the whole path (mode full) or its last `replaypanelspan` ticks, ending at the frontier (recent). The path is
-// GD's verified one with the model's plan joined to it when there is one, so the frontier is the end of the plan.
 inline void stretch(const pg::Track& tr, long long& a, long long& b) {
     pg::stretchOf(tr, mode() == Recent ? g_cfg.replayPanelSpan : 0, a, b);
 }
@@ -233,10 +179,6 @@ inline void say(const std::string& line) {
     writeResult("replaypanel: " + line);
 }
 
-// ------------------------------------------------------------------ taking the inputs in
-
-// The rows of the deepest attempt, as the few numbers a picture needs. Main thread (g_deepest is written there, in
-// onDeath), once per change.
 inline std::shared_ptr<const pg::Track> copyTrack(const std::vector<AnchorRow>& rows, long long serial) {
     auto tr = std::make_shared<pg::Track>();
     tr->f.resize(rows.size());
@@ -259,9 +201,6 @@ inline std::shared_ptr<const pg::Track> copyTrack(const std::vector<AnchorRow>& 
     return tr;
 }
 
-// The path that is shown: GD's own with, when the solver has found a plan, the model's plan joined on from the anchor of the
-// latest search (GD's frames after the anchor are left out). Called when either changes (and when the mode does); a change of
-// what is shown starts the clock over at the start of its stretch, the first time it is on at all included.
 inline void rebuildShown(bool restart) {
     std::shared_ptr<const pg::Track> next = g_s.gdTrack;
     const pg::Ghost* plan = (g_s.planShown && !g_s.planShown->f.empty()) ? g_s.planShown.get() : nullptr;
@@ -274,8 +213,7 @@ inline void rebuildShown(bool restart) {
     g_s.track = next;
     if (!g_s.track) return;
     if (changed) g_s.fixupsSeen = (size_t)-1;
-    // A path of GD's that grows (the deepest attempt changes at every death) does not take the viewer back to the start of
-    // the stretch; a change of what the picture is does: the mode, a new plan, the first path of a solve.
+
     const bool planChanged = plan != g_s.lastPlan;
     g_s.lastPlan = plan;
     if (!g_s.clockOn || restart || planChanged) {
@@ -287,7 +225,7 @@ inline void rebuildShown(bool restart) {
         g_s.last = std::chrono::steady_clock::now();
     }
 }
-// Show this path from now on (the clock starts at the start of its stretch the first time).
+
 inline void adoptTrack(std::shared_ptr<const pg::Track> tr, size_t srcRows, const char* what) {
     g_s.gdTrack = std::move(tr);
     g_s.trackSerial = g_s.gdTrack->serial;
@@ -299,8 +237,6 @@ inline void adoptTrack(std::shared_ptr<const pg::Track> tr, size_t srcRows, cons
     rebuildShown(false);
 }
 
-// What belongs to the path and the recording (not the level): drop it, and refuse the rows the solver still holds --
-// they are the last level's until its next attempt replaces them.
 inline void resetPath() {
     g_s.gdTrack.reset();
     g_s.track.reset();
@@ -311,8 +247,8 @@ inline void resetPath() {
     g_s.planMtime = 0;
     g_s.plansRead = 0;
     g_s.planSaid = false;
-    ++g_s.planGen;                               // a read still running is the last level's (or solve's): pollPlan drops it
-    // the plan file as it stands now is the last level's (or solve's): it is not read until a search writes it again
+    ++g_s.planGen;
+
     {
         long long sz = 0, mt = 0;
         std::error_code ec;
@@ -336,9 +272,6 @@ inline void resetPath() {
     g_s.cam.on = false;
 }
 
-// A solve has ended, or one has begun: whatever the panel holds is the last solve's. The panel is shown only while a
-// solve runs, so after the clear (the showing of the solution is a replay) it is emptied, and the next solve starts
-// from nothing -- not from the last level's picture for the moment before its own data arrives.
 inline void retire() {
     const bool had = g_s.track || g_s.level || g_s.movers;
     resetPath();
@@ -419,13 +352,7 @@ inline bool ready(const std::future<PlanJob>& f) {
     return f.valid() && f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 }
 
-// ------------------------------------------------------------------ the model's plans
-
-// The walk the solver's latest search made of its plan. The solver writes it next to the plan (`<out>.trace.csv`), once per
-// call; it is read again when its size or time changed, on a background thread, polled once a second. Nothing here writes.
-// Each walk read goes into the ring (the last cfg `replaypanelplans` of them), the deepest is the one the path is built from
-// and the camera follows, and the rest are drawn beside it.
-constexpr long long kPlanMinTicks = 120;      // a walk shorter than this is a stub: a search that is doomed from its anchor writes one
+constexpr long long kPlanMinTicks = 120;
 
 inline bool planStampOf(long long& size, long long& mtime) {
     std::error_code ec;
@@ -456,7 +383,6 @@ inline void startPlanJob(long long size, long long mtime) {
     });
 }
 
-// The deepest of the ring: the walk that gets furthest in x (the newest of equals), or the stub when the ring is empty.
 inline std::shared_ptr<const pg::Ghost> deepestPlan() {
     std::shared_ptr<const pg::Ghost> best;
     for (const auto& g : g_s.ring)
@@ -464,13 +390,11 @@ inline std::shared_ptr<const pg::Ghost> deepestPlan() {
     return best ? best : g_s.planStub;
 }
 
-// The deepest plan becomes the one in use when the clock starts over (or at once when none is in use yet): a viewer is not
-// taken off a replay half way by a new plan coming in, whose ghost is drawn the moment it is read all the same.
 inline void applyPlan() {
     const auto best = deepestPlan();
     if (!best || best == g_s.planShown) return;
     g_s.planShown = best;
-    if (wanted()) rebuildShown(false);           // (the path is built when the panel comes on, if it is off now)
+    if (wanted()) rebuildShown(false);
 }
 
 inline void pushPlan(const std::shared_ptr<const pg::Ghost>& g) {
@@ -479,7 +403,7 @@ inline void pushPlan(const std::shared_ptr<const pg::Ghost>& g) {
         if (g_s.ring.empty()) g_s.planStub = g;
         return;
     }
-    // the same walk again (a search that was asked twice with the same anchor and found the same plan) is not a new plan
+
     if (!g_s.ring.empty()) {
         const pg::Ghost& h = *g_s.ring.front();
         if (h.first() == g->first() && h.last() == g->last() && h.endX() == g->endX() && h.f.back().y == g->f.back().y) return;
@@ -500,7 +424,7 @@ inline void pushPlan(const std::shared_ptr<const pg::Ghost>& g) {
 inline void pollPlan() {
     if (ready(g_s.planJob)) {
         PlanJob j = g_s.planJob.get();
-        if (j.gen != g_s.planGen) return;        // read before the path was reset: the last level's plan, never shown
+        if (j.gen != g_s.planGen) return;
         g_s.planSize = j.size;
         g_s.planMtime = j.mtime;
         if (j.model) {
@@ -514,22 +438,21 @@ inline void pollPlan() {
     long long size = 0, mtime = 0;
     if (!planStampOf(size, mtime)) return;
     if (size == g_s.planSize && mtime == g_s.planMtime) return;
-    if (size == g_s.planStaleSize && mtime == g_s.planStaleMtime) return;   // the file the last level (or solve) left
+    if (size == g_s.planStaleSize && mtime == g_s.planStaleMtime) return;
     startPlanJob(size, mtime);
 }
-// The level in `level` is the one the solver holds now.
+
 inline bool levelCurrent() { return g_s.level && g_s.levelSig == dpsolve::g_csvSig; }
 
-// Everything the panel reads, brought up to date. Cheap when nothing changed: a few comparisons.
 inline void refresh() {
-    // the level: a table the panel has not read (a new level, or the same one again after retire())
+
     if (!dpsolve::g_csv.empty() && dpsolve::g_csvSig != g_s.levelSig && !g_s.levelJob.valid()) {
-        if (!g_s.levelSig.empty()) resetPath();      // another table in the middle of a session: another level
+        if (!g_s.levelSig.empty()) resetPath();
         startLevelJob();
     }
     if (ready(g_s.levelJob)) {
         LevelJob j = g_s.levelJob.get();
-        if (j.sig == dpsolve::g_csvSig) {            // (a table that has been replaced since is read again next frame)
+        if (j.sig == dpsolve::g_csvSig) {
             g_s.level = j.level;
             g_s.levelSig = j.sig;
             g_s.movers.reset();
@@ -541,13 +464,13 @@ inline void refresh() {
             say(b);
         }
     }
-    // GD's path: the deepest attempt's rows, when they have changed
+
     const std::vector<AnchorRow>& rows = anchors::g_deepest;
     if (!rows.empty() && (anchors::g_deepestSerial != g_s.trackSerial || rows.size() != g_s.trackSrcRows)
         && !(anchors::g_deepestSerial == g_s.staleSerial && rows.size() == g_s.staleRows)) {
         adoptTrack(copyTrack(rows, anchors::g_deepestSerial), rows.size(), "deepest attempt");
     }
-    // the moving geometry: the run's recording, read again whenever the solver has kept a new one
+
     if (ready(g_s.moversJob)) {
         MoversJob j = g_s.moversJob.get();
         if (j.level == g_s.level) {
@@ -565,7 +488,7 @@ inline void refresh() {
     if (g_s.level && g_s.track && !g_s.moversJob.valid() && !dpsolve::g_groupsPath.empty() && dpsolve::g_groupsDepth >= 0
         && (dpsolve::g_groupsSerial != g_s.askedSerial || dpsolve::g_groupsDepth != g_s.askedDepth))
         startMoversJob(g_s.track->last + 600);
-    // the corrections: fixups of the run that lie on this path
+
     if (g_s.track) {
         std::lock_guard<std::mutex> lk(itermap::g_mu);
         if (itermap::g_fixups.size() != g_s.fixupsSeen) {
@@ -582,15 +505,6 @@ inline void refresh() {
     }
 }
 
-// ------------------------------------------------------------------ the panel's place and the clock
-
-// The free area, from the middle of the screen to the top-right. The overlay column keeps the left edge and the
-// iteration map's strip the bottom-right; getWinSize() is the whole design rectangle (see itermap::stripBox).
-//
-// The left edge is the middle of the screen unless the overlay's own text reaches past it: the elapsed time at the end of
-// the first line and the render state at the end of the keys line do, on a long phase or a long held-state line, and a
-// panel drawn over the end of a word hides it. So the edge is moved right of the right-most of those lines that stands on
-// the panel's rows (`textTags` are their tags; getChildByTag is the lookup the overlay itself uses), and kept there.
 inline cocos2d::CCRect panelBox(cocos2d::CCNode* parent, std::initializer_list<int> textTags) {
     using namespace cocos2d;
     const CCSize v = CCDirector::sharedDirector()->getWinSize();
@@ -601,16 +515,14 @@ inline cocos2d::CCRect panelBox(cocos2d::CCNode* parent, std::initializer_list<i
         CCNode* n = parent->getChildByTag(tag);
         if (!n || !n->isVisible()) continue;
         const CCRect b = n->boundingBox();
-        if (b.getMaxY() < y0 || b.getMinY() > y1) continue;     // not on the panel's rows
+        if (b.getMaxY() < y0 || b.getMinY() > y1) continue;
         right = std::max(right, b.getMaxX());
     }
-    const float want = std::min(v.width * 0.60f, right + 5.f);  // (a line past 60% is let overlap: the picture needs room)
+    const float want = std::min(v.width * 0.60f, right + 5.f);
     g_s.leftEdge = std::max(g_s.leftEdge, std::max(v.width * 0.42f, want));
     return CCRect(g_s.leftEdge, y0, v.width - m - g_s.leftEdge, y1 - y0);
 }
 
-// Where the pace comes from: the notch of the game's own spectating speeds nearest to cfg `replaypanelspeed` the first time
-// it is wanted, then the arrows move it.
 inline void initSpeed() {
     if (g_s.speedIdx >= 0) return;
     const float want = g_cfg.replayPanelSpeed > 0.f ? g_cfg.replayPanelSpeed : 1.f;
@@ -620,7 +532,6 @@ inline void initSpeed() {
     g_s.speedIdx = best;
 }
 
-// The tick kept inside the stretch (the mode can change it under a clock that stands still).
 inline void clampTick() {
     if (!g_s.track) return;
     long long a, z;
@@ -633,26 +544,17 @@ inline void advanceClock(const pg::Track& tr) {
     const auto now = clk::now();
     double dt = std::chrono::duration<double>(now - g_s.last).count();
     g_s.last = now;
-    if (dt > 0.1) dt = 0.1;                     // a stalled frame (a level swap, a breakpoint) is not a jump
-    if (g_s.paused) return;                     // F2 stopped it: the clock stands still
+    if (dt > 0.1) dt = 0.1;
+    if (g_s.paused) return;
     initSpeed();
     long long a, z;
     stretch(tr, a, z);
     if (g_s.clock.advance(dt, (double)WATCH_SPEEDS[g_s.speedIdx], a, z)) {
-        g_s.cam.on = false;                     // started over: the camera snaps
-        applyPlan();                            // ...and a newer plan, if the solver found one, is the one that plays now
+        g_s.cam.on = false;
+        applyPlan();
     }
 }
 
-// ------------------------------------------------------------------ the keys, while the screen is dark
-
-// With the screen off (a solve's fast loop) the transport keys have nothing of the game to move: the level is the loop's own
-// verification replay, held between its rounds. They are the panel's then -- F2 stops and starts it, F3 / F4 step it one
-// tick / ten (a step stops it), the arrows seek it (a tap is five seconds, holding accelerates) and PageUp / PageDown change its pace. With the
-// screen on the panel is not shown and the keys are the game's, as ever. The panel's state (mode, place, stop, pace) lives
-// through that, so turning the screen off again finds it where it was left.
-//
-// `owning` is set by update(): the panel is on screen with a path to play. Without one the keys stay the game's.
 inline bool owns() { return g_s.owning; }
 
 inline void keyPause() {
@@ -679,21 +581,9 @@ inline void keySpeed(int dir) {
     say(b);
 }
 
-// ------------------------------------------------------------------ the mouse
-//
-// The panel's own clock can be put anywhere in the stretch with a click or a drag on its bar: the playhead goes to where the
-// pointer is, the picture follows it, and the replay goes on from there (or stays stopped, if F2 had stopped it). It is the
-// panel's clock and nothing else: the level behind a solve is the loop's own verification replay, and a press never reaches it --
-// a press is claimed only while the panel is on screen with a path to play, only on the bar and the strip of picture just above it,
-// and every other click is left to whatever would have had it (see PanelTouch). Nothing the solver reads is written.
-//
-// The bar is drawn along the bottom edge of the panel, 3 units thick (replay_panel_geom.hpp, buildFrame): thin enough that a press
-// has to be forgiven, but the strip that takes one is kept small (the bottom 8% of the panel, 12 units at least): a person who
-// pans the picture by dragging presses low in it often, and a wide strip made those presses seeks. What a press is (seek or pan) is
-// decided where it starts (PanelTouch::ccTouchBegan) and never changes while the finger is down.
 constexpr float kBarBandFrac = 0.08f;
 constexpr float kBarBandMin = 12.f;
-constexpr float kBarInset = 3.f;                // the bar's own margin at either end (buildFrame)
+constexpr float kBarInset = 3.f;
 
 inline bool onBar(float x, float y) {
     if (!g_s.boxValid || !g_s.owning) return false;
@@ -703,14 +593,12 @@ inline bool onBar(float x, float y) {
         && y <= b.getMinY() + std::max(kBarBandMin, b.size.height * kBarBandFrac);
 }
 
-// Where along the stretch a pointer x is, 0..1 (clamped: a drag may leave the panel sideways and keeps its end).
 inline float barFrac(float x) {
     const float x0 = g_s.box.getMinX() + kBarInset, x1 = g_s.box.getMaxX() - kBarInset;
     const float f = x1 > x0 ? (x - x0) / (x1 - x0) : 0.f;
     return std::max(0.f, std::min(1.f, f));
 }
 
-// The tick at fraction f of the stretch, and the clock put there. The camera snaps (a jump is not an ease).
 inline long long seekToFrac(float f) {
     if (!g_s.track) return -1;
     long long a, z;
@@ -722,8 +610,6 @@ inline long long seekToFrac(float f) {
     return (long long)std::floor(g_s.clock.tick);
 }
 
-// A press: taken only on the bar. The clock stops under the finger and the playhead goes to it at once; the answer says whether
-// the press was claimed (false leaves it to the game).
 inline bool pressAt(float x, float y) {
     if (!onBar(x, y) || !g_s.track) return false;
     g_s.dragging = true;
@@ -740,14 +626,14 @@ inline bool pressAt(float x, float y) {
 inline void dragTo(float x) {
     if (g_s.dragging) seekToFrac(barFrac(x));
 }
-// The finger is up (or was never down): the clock goes on from where it was put, unless F2 had stopped it.
+
 inline void letGo(float x, bool cancelled) {
     if (!g_s.dragging) return;
     long long t = (long long)std::floor(g_s.clock.tick);
     if (!cancelled) t = seekToFrac(barFrac(x));
     g_s.dragging = false;
     g_s.paused = g_s.dragWasPaused;
-    g_s.last = std::chrono::steady_clock::now();           // the held time is not played catching up
+    g_s.last = std::chrono::steady_clock::now();
     if (g_s.dragEvents <= 5) {
         char b[96];
         snprintf(b, sizeof(b), "mouse: %s at tick %lld (%s)", cancelled ? "cancelled" : "released", t,
@@ -756,8 +642,6 @@ inline void letGo(float x, bool cancelled) {
     }
 }
 
-// cfg `panelmouse`: the test hook's presses, one entry at a time, counted from the first frame the panel can take one. A click is a press and
-// a release; a drag moves over 8 frames and releases at its end. Every call is a frame of the panel.
 inline void autoMouse() {
     const auto& v = itermap::g_panelMouseAuto;
     static size_t idx = 0;
@@ -787,12 +671,6 @@ inline void autoMouse() {
     if (dragFrame >= 8) { letGo(X(f1), false); dragFrame = -1; ++idx; }
 }
 
-// The touch target. A targeted delegate far below anything the game uses (itermap's seek bar sits at -0x7000 for the same reason:
-// -500 lost to the end-level screen), which swallows a press ONLY when it lands on the bar; returning false from ccTouchBegan
-// leaves the touch to whatever would have had it, so a click anywhere else changes nothing about the game's input.
-// ---- cfg humanveto: boxes, zoom and moving the picture (Windows only) -------------------------------------------------------
-// A press inside the panel's picture is taken only with cfg humanveto on: with the veto key held it starts a box, without it it moves the picture.
-// The wheel zooms around the pointer. All of it works on the picture (the view the last frame was drawn with); the one thing written is the box file.
 inline bool vetoOn() {
 #ifdef GEODE_IS_WINDOWS
     return g_cfg.humanVeto != 0;
@@ -800,7 +678,7 @@ inline bool vetoOn() {
     return false;
 #endif
 }
-// Zooming and moving the picture (the wheel, a drag, the follow key) does not depend on the veto: only the boxes do.
+
 inline bool viewOn() {
 #ifdef GEODE_IS_WINDOWS
     return true;
@@ -813,7 +691,7 @@ inline bool inPicture(float x, float y) {
     const cocos2d::CCRect& b = g_s.box;
     return x >= b.getMinX() && x <= b.getMaxX() && y >= b.getMinY() && y <= b.getMaxY() && !onBar(x, y);
 }
-// a screen point -> a world point, with the view the picture was last drawn with
+
 inline bool worldAt(float sx, float sy, double& wx, double& wy) {
     if (!g_s.cam.viewValid) return false;
     const pg::View& v = g_s.cam.view;
@@ -822,7 +700,7 @@ inline bool worldAt(float sx, float sy, double& wx, double& wy) {
     wy = (double)v.cy + (double)(py - v.py) / (double)v.scale;
     return true;
 }
-// the picture off the player: the world point in the middle of the panel stays where it is
+
 inline void detachView() {
     if (g_s.freeView || !g_s.cam.viewValid) return;
     const pg::View& v = g_s.cam.view;
@@ -840,12 +718,12 @@ inline void zoomAt(float sx, float sy, int dir) {
     const float W = g_s.box.size.width, H = g_s.box.size.height;
     const float newScale = (W / 640.f) * g_s.zoom;
     const float px = sx - g_s.box.getMinX(), py = sy - g_s.box.getMinY();
-    if (!g_s.freeView) return;   // still on the player: zoom only, the camera keeps following (a drag is what detaches the view)
+    if (!g_s.freeView) return;
     g_s.freeCx = (float)wx - (px - W * 0.5f) / newScale;
     g_s.freeCy = (float)wy - (py - H * 0.5f) / newScale;
 }
 inline void vetoPress(float x, float y) {
-    g_s.hvDrag = (vetoOn() && keyHeld(Key::Veto)) ? 1 : 2;   // a box only with the veto on; otherwise a drag moves the picture
+    g_s.hvDrag = (vetoOn() && keyHeld(Key::Veto)) ? 1 : 2;
     g_s.hvX0 = g_s.hvX1 = x;
     g_s.hvY0 = g_s.hvY1 = y;
     if (g_s.hvDrag == 2) detachView();
@@ -855,12 +733,12 @@ inline void vetoMove(float x, float y) {
         g_s.hvX1 = x; g_s.hvY1 = y;
     } else if (g_s.hvDrag == 2 && g_s.cam.viewValid) {
         const float scale = g_s.cam.view.scale;
-        g_s.freeCx -= (x - g_s.hvX1) / scale;           // the picture follows the pointer: the world moves with it
+        g_s.freeCx -= (x - g_s.hvX1) / scale;
         g_s.freeCy -= (y - g_s.hvY1) / scale;
         g_s.hvX1 = x; g_s.hvY1 = y;
     }
 }
-// The pointer is up. A box is put down when the drag was a rectangle, taken away when it was a click (inside a box).
+
 inline void vetoRelease(float x, float y, bool cancelled) {
     const int mode = g_s.hvDrag;
     g_s.hvDrag = 0;
@@ -884,9 +762,9 @@ inline void vetoRelease(float x, float y, bool cancelled) {
                  humanveto::path().c_str());
         say(b);
     }
-    g_s.hvStamp.clear();                                   // read the file again next frame
+    g_s.hvStamp.clear();
 }
-// the file's boxes and the loop's own, as the picture takes them; the file only when it changed
+
 inline void refreshVetoBoxes() {
     std::error_code ec;
     const std::string pth = humanveto::path();
@@ -921,7 +799,7 @@ public:
     bool init() {
         if (!CCLayer::init()) return false;
         this->setTouchEnabled(true);
-        this->setMouseEnabled(true);                   // the wheel (cfg humanveto)
+        this->setMouseEnabled(true);
         return true;
     }
     void registerWithTouchDispatcher() override {
@@ -947,7 +825,7 @@ public:
         if (g_s.hvDrag) { vetoRelease(0.f, 0.f, true); return; }
         letGo(0.f, true);
     }
-    // the wheel: zoom around the pointer, inside the picture only (the game's own scrolling is left alone elsewhere)
+
     bool scrollWheel(float y, float) override {
         if (!viewOn()) return false;
         const cocos2d::CCPoint m = geode::cocos::getMousePos();
@@ -957,11 +835,6 @@ public:
     }
 };
 
-// ------------------------------------------------------------------ one frame
-
-// A CCDrawNode blends with (GL_ONE, GL_ONE_MINUS_SRC_ALPHA), the game's premultiplied-alpha default, so a colour handed to
-// it must already be multiplied by its alpha: a plain (1, 1, 1, 0.12) adds a full white and the faint bar under the path
-// came out solid white (seen in the game, 2026-10-17). Black and fully opaque colours were already right.
 inline cocos2d::ccColor4F premul(const pg::Color& c) {
     return cocos2d::ccColor4F{c.r * c.a, c.g * c.a, c.b * c.a, c.a};
 }
@@ -1005,8 +878,6 @@ inline cocos2d::CCLabelBMFont* label(cocos2d::CCNode* parent) {
     return lbl;
 }
 
-// Hidden is emptied as well: a node that keeps its drawing in the scene shows wherever its visibility is not honoured. The panel's own state
-// (g_s) is kept, and the picture is drawn afresh every frame it is shown, so emptying costs nothing.
 inline void hide(cocos2d::CCNode* parent) {
     if (auto* n = parent->getChildByTag(PANEL_TAG)) {
         n->setVisible(false);
@@ -1018,13 +889,6 @@ inline void hide(cocos2d::CCNode* parent) {
     }
 }
 
-// Called once per frame from the overlay pass. `show` is the overlay pass's own (F1 hides it with the rest); `textTags`
-// the overlay's own text lines, which the panel keeps clear of.
-//
-// On screen only while a solve runs (showingSolve(): a candidate replay in the loop is still the solve, the showing of the
-// solution is not) AND the screen is dark: with the screen on, the game is what is watched and the keys are its, so the
-// panel is hidden -- not emptied: its state is kept and it comes back as it was. Both ends of a solve empty it, so a level's
-// picture is never what the next level starts with.
 inline void update(cocos2d::CCNode* parent, bool show, std::initializer_list<int> textTags) {
     using namespace cocos2d;
     if (!parent) return;
@@ -1036,32 +900,28 @@ inline void update(cocos2d::CCNode* parent, bool show, std::initializer_list<int
         g_s.wasSolving = solving;
         retire();
     }
-    // A suite goes from one level to the next without ever leaving the solve: there the level the session is asked for
-    // changing is the edge, and the picture is emptied the same way.
+
     if (solving && g_s.levelId != g_cfg.levelId) {
         const bool changed = g_s.levelId != -1;
         if (changed) retire();
         g_s.levelId = g_cfg.levelId;
     }
-    // The model's plans are read whenever a solve runs, the panel on screen or not: the level bar shows how far the deepest gets
+
     if (solving) pollPlan();
     if (!solving || !show || !wanted() || renderingOn()) {
         g_s.owning = false;
         g_s.boxValid = false;
-        if (g_s.dragging) letGo(0.f, true);                       // the panel went away under the finger
-        if (g_s.visible) { hide(parent); g_s.visible = false; }     // off costs this test, not two tree lookups
+        if (g_s.dragging) letGo(0.f, true);
+        if (g_s.visible) { hide(parent); g_s.visible = false; }
         return;
     }
-    if (!g_s.visible) {                          // back from hidden (the screen went off again, or the key): no jump
+    if (!g_s.visible) {
         g_s.last = tNow;
         g_s.cam.on = false;
     }
     g_s.visible = true;
     g_s.owning = (bool)g_s.track;
-    // A busy game (a long gap since the last frame): hold the picture, say so, and let the clock stand still so that it does
-    // not jump when the frames come back. The first frame of a solve is drawn whatever the gap, and so is any frame on a scene
-    // that has none of the panel's nodes yet: the scene is replaced when the level is (and the slice swaps it), and a held frame
-    // there would leave nothing on screen for as long as the game stays busy.
+
     ++g_s.statFrames;
     g_s.statGapSum += gapMs;
     g_s.statGapMax = std::max(g_s.statGapMax, gapMs);
@@ -1104,8 +964,7 @@ inline void update(cocos2d::CCNode* parent, bool show, std::initializer_list<int
     const CCRect box = panelBox(parent, textTags);
     g_s.box = box;
     g_s.boxValid = true;
-    // The touch target for the bar, attached to the scene the panel is drawn into and only when absent (a per-frame add would
-    // register the delegate again each time); the scene is replaced with the level, and it comes back with the next frame.
+
     if (!parent->getChildByTag(TOUCH_TAG)) {
         if (auto* tl = PanelTouch::create()) {
             tl->setTag(TOUCH_TAG);
@@ -1113,7 +972,7 @@ inline void update(cocos2d::CCNode* parent, bool show, std::initializer_list<int
             parent->addChild(tl, (1 << 20) + 4);
         }
     }
-    static pg::Scene S;                          // the buffers are kept from frame to frame
+    static pg::Scene S;
     std::string text;
     const pg::Track* tr = g_s.track.get();
     if (!tr || tr->last < 0 || !levelCurrent()) {
@@ -1123,7 +982,7 @@ inline void update(cocos2d::CCNode* parent, bool show, std::initializer_list<int
                                : "replay panel: waiting for a verified path";
     } else {
         advanceClock(*tr);
-        tr = g_s.track.get();                    // (a newer plan may have replaced the path when the clock started over)
+        tr = g_s.track.get();
         clampTick();
         pg::FrameIn in;
         in.level = g_s.level.get();
@@ -1132,7 +991,7 @@ inline void update(cocos2d::CCNode* parent, bool show, std::initializer_list<int
         in.moversOfThisAttempt = g_s.movers && g_s.moversSerial == tr->serial;
         in.track = tr;
         in.marks = &g_s.marks;
-        if (!g_s.ring.empty()) {                                  // the ring of plans beside the path, the deepest being the path
+        if (!g_s.ring.empty()) {
             in.ghosts = &g_s.ring;
             in.focus = g_s.planShown.get();
         }
@@ -1140,7 +999,7 @@ inline void update(cocos2d::CCNode* parent, bool show, std::initializer_list<int
         in.t = std::max(in.a, std::min(in.z, (long long)std::floor(g_s.clock.tick)));
         in.W = box.size.width;
         in.H = box.size.height;
-        if (viewOn()) {                                           // the person's view (zoom and move), and with cfg humanveto the boxes
+        if (viewOn()) {
             const bool follow = keyHeld(Key::PanelFollow);
             if (follow && !g_s.followKeyWas) { g_s.zoom = 1.f; g_s.freeView = false; g_s.cam.on = false; say("panel: back on the player"); }
             g_s.followKeyWas = follow;
@@ -1176,14 +1035,13 @@ inline void update(cocos2d::CCNode* parent, bool show, std::initializer_list<int
                  g_s.paused ? " [paused]" : "");
         text += st;
     }
-    autoMouse();                                 // cfg panelmouse (a test hook; nothing without it)
+    autoMouse();
     emit(n, S, box.origin.x, box.origin.y);
     g_s.drawn = true;
     g_s.lastText = text;
     if (text != lbl->getString()) lbl->setString(text.c_str());
     lbl->setPosition({box.origin.x + 3.f, box.origin.y + box.size.height - 2.f});
 
-    // what a frame costs, now and then (the search's overlay timer counts it too)
     ++g_s.frames;
     const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - c0).count();
     g_s.usSum += us;
@@ -1198,23 +1056,20 @@ inline void update(cocos2d::CCNode* parent, bool show, std::initializer_list<int
     }
 }
 
-// Tab: the whole path -> its last stretch -> off -> the whole path.
 inline void toggle() {
     static const int order[] = {Full, Recent, Off};
     int i = 0;
     while (i < 2 && order[i] != mode()) ++i;
     g_modePref = order[(i + 1) % 3];
-    if (wanted()) rebuildShown(true);   // the picture starts over
+    if (wanted()) rebuildShown(true);
     say(modeName());
 }
 
-// How far in x the model's deepest plan gets, or -1 when there is none (or it ends in a turned gameplay frame, where x is not
-// the way along the level): the level bar draws the part of it past the verified point in the plan's colour.
 inline double unconfirmedX() {
     const auto g = deepestPlan();
     if (!g || g->f.empty() || g->f.back().gframe != 0) return -1.0;
     return (double)g->endX();
 }
 
-}  // namespace replaypanel
-}  // namespace p1
+}
+}

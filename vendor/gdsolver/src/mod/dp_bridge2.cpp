@@ -1,17 +1,4 @@
-// A second copy of the solver core, for a second search running at the same time as the first.
-//
-// dp/ keeps a search's state in namespace-scope globals (the arguments it parsed, the level, the
-// caches, the outcome), so two searches cannot run in one copy of it. This translation unit
-// compiles the same headers once more with the namespace renamed, which gives every one of those
-// globals a second, independent instance -- dp2::g_outcome beside dp::g_outcome, and so on -- with
-// no change to dp/ itself. Everything dp/ declares is inside namespace dp (the rename reaches all
-// of it); the gdapprox types it includes carry no state.
-//
-// Used for one thing: the plain search that ends a cap ladder, started beside the ladder instead
-// of after it (cli.hpp PlainElsewhere; the hooks are in dp_bridge.cpp). Compiled outside the mod
-// target, as library gdsolver_dpcore2, with the same options as the first copy (dp/src/dpcore.cpp,
-// dp/CMakeLists.txt gdsolver_dp_options), so the second copy steps the model exactly as the first
-// does. Like dpcore.cpp it sees no Geode, cocos or Windows header.
+
 #undef NEAR
 #undef FAR
 #undef near
@@ -20,8 +7,6 @@
 #undef min
 #undef max
 
-// Every standard header the core includes, first: the rename of `std` below must not reach them.
-// One the list misses fails to compile rather than compiling wrong.
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -58,16 +43,9 @@
 #include <utility>
 #include <vector>
 #if defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__)
-#include <xmmintrin.h>   // as cli.hpp and repair.hpp: x86 only, so the Android build compiles
+#include <xmmintrin.h>
 #endif
 
-// The second search copy holds its standard output until the search finishes. It is then
-// printed or discarded together with that search (dp_bridge.cpp), so the log reads as it would
-// if the plain search had run in the first copy: after the ladder's handoff line, not alongside
-// the ladder's attempts. The core
-// writes stdout through std::printf, std::fputs, std::fwrite and std::fflush only; inside this
-// file `std` names dp2std, which has those four and everything else from std. stderr and files
-// go straight through.
 namespace {
 namespace dp2out {
 std::mutex g_m;
@@ -95,8 +73,8 @@ int holdf(const char* fmt, va_list ap) {
     va_end(again);
     return n;
 }
-}  // namespace dp2out
-}  // namespace
+}
+}
 
 namespace dp2std {
 using namespace ::std;
@@ -125,7 +103,7 @@ inline ::std::size_t fwrite(const void* p, ::std::size_t size, ::std::size_t n, 
     return n;
 }
 inline int fflush(::FILE* f) { return f == stdout ? 0 : ::std::fflush(f); }
-}  // namespace dp2std
+}
 
 #define std dp2std
 #define dp dp2
@@ -134,7 +112,6 @@ inline int fflush(::FILE* f) { return f == stdout ? 0 : ::std::fflush(f); }
 
 #include "mod/dp_bridge.hpp"
 #include "mod/tickrate.hpp"
-// (the mod hands the core the game's rate with --tickrate on every call; both start at 240)
 
 namespace dpbridge::second {
 
@@ -194,6 +171,6 @@ void runNoteSplice(const std::vector<std::pair<long long, int>>& edges, long lon
     dp::runNoteSplice(edges, t0);
 }
 
-}  // namespace dpbridge::second
+}
 
 #undef dp

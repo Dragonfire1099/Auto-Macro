@@ -20,8 +20,7 @@ import sys
 from collections import defaultdict
 
 CEIL_WORDS = ("ceil", "head", "bottom", "under", "flyhead")
-FOOT_MODES = ("0", "2", "5", "6")   # cube, ball, robot, spider (State::mode numbering of the replay trace)
-
+FOOT_MODES = ("0", "2", "5", "6")
 
 def load_game(path):
     rows = [r for r in csv.DictReader(open(path, newline="")) if r.get("snap") not in (None, "")]
@@ -30,7 +29,6 @@ def load_game(path):
     last = max(int(r["attempt"]) for r in rows)
     return {int(r["tick"]): r for r in rows if int(r["attempt"]) == last}
 
-
 def load_model(path):
     out = {}
     with open(path, newline="") as f:
@@ -38,22 +36,17 @@ def load_model(path):
             out[int(r["tick"])] = r
     return out
 
-
 def ceil_reason(why):
     return any(w in why for w in CEIL_WORDS)
-
 
 def classes(g, m):
     """-> {class: (game uid or None, model uid or None)}; None = no contact of that class on that side."""
     out = {}
-    # support: the game has a solid under it (fl >= 0 with a ground byte up); the model must be grounded on the same uid.  Only the game's side
-    # decides whether a comparison is made: fl is -1 on the level's floor plane and m_objectSnappedTo / State::snapObj stay set after the solid
-    # is left, so a presence test the other way round would count the plane as a missing solid.
+
     fl = int(g["fl"])
-    # A ramp the player rides is also written as its floor (collidedWithSlopeInternal calls updateCollide(1, ramp)); that is the ramp class's.
+
     sup = fl if (fl >= 0 and (int(g["G"]) or int(g["G2"])) and fl not in (int(g["slope"]), int(g["slope2"]))) else None
-    # The model's candidates for "the solid it is on this tick": the uid of this tick's landing clamp when it names a floor (State::snapObj is
-    # only the last solid stood on and is not updated by every mode), and snapuid while grounded.
+
     cands = []
     cw, cu0 = m.get("clamp", "-"), int(m.get("clampuid", -1))
     if cw != "-" and not ceil_reason(cw) and cu0 >= 0:
@@ -62,7 +55,7 @@ def classes(g, m):
         cands.append(int(m["snapuid"]))
     msup = (sup if sup in cands else (cands[0] if cands else None)) if sup is not None else None
     out["floor"] = (sup, msup) if sup is not None else (None, None)
-    # snap: both sides keep the last solid stood on
+
     gs, ms = int(g["snap"]), int(m["snapuid"])
     out["snap"] = (gs if gs >= 0 else None, ms if ms >= 0 else None)
     ce = int(g["ce"])
@@ -74,7 +67,6 @@ def classes(g, m):
     out["ramp"] = (sl, int(m["slopeuid"]) if int(m["onslope"]) and int(m["slopeuid"]) >= 0 else None)
     return out
 
-
 def main():
     game = load_game(sys.argv[1])
     model = load_model(sys.argv[2])
@@ -85,10 +77,10 @@ def main():
             shift = int(a[i + 1])
         if x == "--list":
             lim = int(a[i + 1])
-        if x == "--until":   # compare only ticks below this one (the model's first position divergence: after it the two are not in the same place)
+        if x == "--until":
             until = int(a[i + 1])
     n = 0
-    stat = defaultdict(lambda: [0, 0, 0, 0])   # class -> [compared with a contact on either side, presence differs, both present, uid differs]
+    stat = defaultdict(lambda: [0, 0, 0, 0])
     bad = defaultdict(list)
     gbad = 0
     gcmp = 0
@@ -133,7 +125,6 @@ def main():
             print("-- %s: %d runs" % (k, len(runs)))
             for r in runs[:lim]:
                 print("  t=%d..%d  %s" % (r[0], r[1], r[2]))
-
 
 if __name__ == "__main__":
     main()

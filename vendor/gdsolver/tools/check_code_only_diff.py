@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+
 """Verify that an edit touched only comments.
 
     python tools/check_code_only_diff.py <path> [<path> ...]
@@ -24,10 +24,9 @@ import sys
 import tokenize
 from pathlib import Path
 
-
 def strip_comments(src: str) -> list[str]:
     out: list[str] = []
-    src = src.lstrip("﻿")          # a BOM is not a code change
+    src = src.lstrip("﻿")
     i, n = 0, len(src)
     buf: list[str] = []
     while i < n:
@@ -40,7 +39,7 @@ def strip_comments(src: str) -> list[str]:
                 if src[i] == "\\" and i + 1 < n:
                     buf.append(src[i]); buf.append(src[i + 1]); i += 2
                     continue
-                if src[i] == "\n":          # unterminated literal: bail out
+                if src[i] == "\n":
                     break
                 buf.append(src[i]); i += 1
             if i < n and src[i] == q:
@@ -54,7 +53,7 @@ def strip_comments(src: str) -> list[str]:
             i += 2
             while i + 1 < n and not (src[i] == "*" and src[i + 1] == "/"):
                 if src[i] == "\n":
-                    buf.append("\n")        # keep line structure
+                    buf.append("\n")
                 i += 1
             i += 2
             continue
@@ -66,11 +65,10 @@ def strip_comments(src: str) -> list[str]:
             out.append(s)
     return out
 
-
 def strip_python(src: str) -> list[str]:
     """Blank out `#` comments and docstrings, keep every other token."""
     lines = src.split("\n")
-    drop: set[int] = set()          # 1-based line numbers to blank entirely
+    drop: set[int] = set()
     try:
         tree = ast.parse(src)
     except SyntaxError:
@@ -92,7 +90,7 @@ def strip_python(src: str) -> list[str]:
         toks = list(tokenize.generate_tokens(io.StringIO(src).readline))
     except (tokenize.TokenError, IndentationError):
         toks = []
-    cut: dict[int, int] = {}        # line -> column where a comment starts
+    cut: dict[int, int] = {}
     for tok in toks:
         if tok.type == tokenize.COMMENT:
             ln, col = tok.start
@@ -108,13 +106,11 @@ def strip_python(src: str) -> list[str]:
             out.append(s)
     return out
 
-
 def head_version(path: str) -> str:
     rel = Path(path).resolve().relative_to(Path(subprocess.check_output(
         ["git", "rev-parse", "--show-toplevel"], text=True).strip()).resolve())
     return subprocess.check_output(["git", "show", f"HEAD:{rel.as_posix()}"],
                                    text=True, encoding="utf-8", errors="replace")
-
 
 def main(argv: list[str]) -> int:
     bad = 0
@@ -136,7 +132,6 @@ def main(argv: list[str]) -> int:
         else:
             print(f"  line count differs: HEAD {len(before)} vs now {len(after)}")
     return 1 if bad else 0
-
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

@@ -1,4 +1,4 @@
-// Self-update from the GitHub releases: see updater.hpp.
+
 #include <Geode/Geode.hpp>
 #include <Geode/loader/Dirs.hpp>
 #include <Geode/loader/ModMetadata.hpp>
@@ -24,27 +24,24 @@ using namespace geode::prelude;
 namespace p1::updater {
 namespace {
 
-// Where the check reads (see decideCheck). The final release is GitHub's `latest`: its download URLs need no API call; the test channel (setting test-channel, off by default)
-// is one fixed pre-release, tag "test".
 constexpr const char* kLatestBase = "https://github.com/gdsolver/gdsolver/releases/latest/download/";
 constexpr const char* kTestBase = "https://github.com/gdsolver/gdsolver/releases/download/test/";
 constexpr const char* kVersionName = "gdsolver.solver.version";bool g_test = false;
-constexpr const char* kAssetName = "gdsolver.solver.geode";   // the Windows .geode; the release carries its SHA-256 as <name>.sha256
+constexpr const char* kAssetName = "gdsolver.solver.geode";
 
 State g_state = State::Idle;
 bool g_asked = false;
-bool g_revert = false;   // the offer is the final release as the way back from a test build
-constexpr const char* kMarkKey = "test-installed-sha";   // saved value: the SHA-256 of a file the test channel installed
+bool g_revert = false;
+constexpr const char* kMarkKey = "test-installed-sha";
 bool g_manual = false;
-std::atomic<bool> g_idReady{false}, g_fromTest{false};   // the hash of the file in use is known / the test channel put it there
-std::string g_id;   // its first 8 hex digits (written before g_idReady)
-std::string g_markAtStart;   // the check in progress was asked for by the button: its answer is always said (an automatic one stays quiet when nothing is wrong)
-std::string g_latest;       // "v0.9.1"
+std::atomic<bool> g_idReady{false}, g_fromTest{false};
+std::string g_id;
+std::string g_markAtStart;
+std::string g_latest;
 std::string g_assetUrl;
 std::string g_shaUrl;
 std::string g_message;
 
-// The end of a check: UpToDate and a line saying so; or, when nothing could be learned, Failed after a manual check and Idle (silent) after the automatic one.
 void endCheck(State s, const std::string& msg) {
     g_message = msg;
     g_state = (s == State::Idle && g_manual) ? State::Failed : s;
@@ -56,7 +53,6 @@ void setFailed(const std::string& why) {
     log::warn("updater: {}", why);
 }
 
-// ---- SHA-256 (FIPS 180-4), small and self-contained: Geode's public headers carry no hash ----
 struct Sha256 {
     uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
     uint8_t buf[64];
@@ -127,7 +123,6 @@ std::string sha256File(const std::filesystem::path& p) {
     return s.hex();
 }
 
-// The first 64 hex digits of a `.sha256` file ("<hash>  <name>" or the hash alone), lower case; "" if there is none.
 std::string firstHash(const std::string& text) {
     std::string h;
     for (char c : text) {
@@ -137,21 +132,19 @@ std::string firstHash(const std::string& text) {
     return {};
 }
 
-// Whether `tag` ("v0.9.1") is a version newer than the running one.
 bool newer(const std::string& tag) {
     auto v = VersionInfo::parse(tag);
     if (!v) return false;
     return Mod::get()->getVersion() < v.unwrap();
 }
 
-}  // namespace
+}
 void startInstall();
 namespace {
 
 std::filesystem::path stdPath(std::string const& utf8);
 web::WebRequest makeRequest();
 
-// A reason a person can act on, for a request that did not get an answer (code <= 0 is the transport's: curl's error number, negated) or got a refusal.
 std::string whyFailed(const web::WebResponse& res) {
     const int code = res.code();
     switch (code) {
@@ -159,7 +152,7 @@ std::string whyFailed(const web::WebResponse& res) {
         case -7: return "could not reach GitHub (the connection was refused: check the network or a firewall)";
         case -28: return "could not reach GitHub (the name lookup timed out: check the network)";
         case -35: case -51: case -58: case -60: return "could not reach GitHub (a secure connection could not be made: check the date and time, or a VPN / proxy)";
-        case 403: case 429: {   // GitHub's limit on requests from one address: when it lifts, from the headers
+        case 403: case 429: {
             long long secs = -1;
             if (auto h = res.header("retry-after")) secs = std::atoll(std::string(h->data(), h->size()).c_str());
             else if (auto r = res.header("x-ratelimit-reset")) {
@@ -176,7 +169,6 @@ std::string whyFailed(const web::WebResponse& res) {
     return "could not reach GitHub (HTTP " + std::to_string(code) + ")";
 }
 
-// A transient failure (no answer: the name lookup, the connection, a timeout; or a 5xx) is tried again, up to three times in all, a few seconds apart. Off the main thread only.
 web::WebResponse getRetrying(const std::string& url) {
     web::WebResponse res = makeRequest().getSync(url);
     for (int attempt = 1; attempt < 3 && (res.code() <= 0 || res.code() >= 500); ++attempt) {
@@ -187,19 +179,12 @@ web::WebResponse getRetrying(const std::string& url) {
     return res;
 }
 
-// What a check found, worked out off the main thread and applied on it.
 struct Verdict {
     State state = State::Idle;
     std::string msg, latest, asset, shaUrl;
     bool revert = false, dropMark = false;
 };
 
-// The check reads three small files from one place (no GitHub API: its limit is 60 requests an hour per address, which a mobile network shares):
-//   <base>gdsolver.solver.version      the final release's version, one line ("v0.9.1"); the test build has none
-//   <base>gdsolver.solver.geode.sha256 the file's SHA-256
-//   <base>gdsolver.solver.geode        the file
-// The test channel is decided by the hash alone (a test build carries the same mod.json version as the release it was made from). A final release is offered when its version is newer
-// than the running one -- or, after a test build (the mark), as the way back, whatever its version: then the hash decides.
 Verdict decideCheck(const std::string& base, bool test, const std::string& mark) {
     Verdict v;
     const std::string geodeUrl = base + kAssetName, shaUrl = geodeUrl + ".sha256", verUrl = base + kVersionName;
@@ -217,12 +202,12 @@ Verdict decideCheck(const std::string& base, bool test, const std::string& mark)
     std::string tag;
     for (char ch : text(vr)) { if (ch == '\r' || ch == '\n') break; if (ch != ' ' && ch != '\t') tag += ch; }
     if (tag.empty()) {
-        // No version file (the release is older than this check, or the files are not there): nothing can be said, so nothing is offered.
+
         v.msg = vr.ok() ? "the release has no version file: cannot check" : (vr.code() == 404 ? std::string("the release has no version file: cannot check") : whyFailed(vr));
         return v;
     }
     const bool markActive = !mark.empty() && have == mark;
-    if (!mark.empty() && !markActive) v.dropMark = true;   // the file in use is not the one the test channel put there
+    if (!mark.empty() && !markActive) v.dropMark = true;
     if (!markActive) {
         if (!newer(tag)) { v.state = State::UpToDate; v.msg = std::string("up to date (") + selfTag() + ")"; return v; }
         v.state = State::Available; v.latest = tag; v.asset = geodeUrl; v.shaUrl = shaUrl;
@@ -259,8 +244,6 @@ web::WebRequest makeRequest() {
     return r;
 }
 
-// The swap, on the main thread once both downloads are in: verify, back the loaded file up, put the new one in its place, ask Geode for its restart notice.
-// Paths: Geode 6 hands out UTF-8 strings (asp::fs::Path); the file work below is std::filesystem on the same bytes.
 std::filesystem::path stdPath(std::string const& utf8) { return std::filesystem::path(std::u8string(utf8.begin(), utf8.end())); }
 
 std::string utf8(std::filesystem::path const& p) { auto s = p.u8string(); return std::string(s.begin(), s.end()); }
@@ -275,8 +258,7 @@ void finishInstall(const std::filesystem::path& tmp, const std::string& shaText)
     auto meta = ModMetadata::createFromGeodeFile(utf8(tmp));
     if (meta.hasErrors()) { cleanup(); setFailed("the download is not a valid mod file (not installed)"); return; }
     if (meta.getID() != Mod::get()->getID()) { cleanup(); setFailed("the download is another mod (not installed)"); return; }
-    // The file must carry this platform's binary and list this platform: a .geode made for another one (a Windows-only release on Android) would stop Geode loading the mod at the next
-    // start, and with it this updater. Nothing is replaced if it does not.
+
 #if defined(GEODE_IS_ANDROID64)
     const char* kPlatformName = "Android (64-bit)";
     const std::string binName = Mod::get()->getID() + ".android64.so";
@@ -297,7 +279,7 @@ void finishInstall(const std::filesystem::path& tmp, const std::string& shaText)
         if (!has) { cleanup(); setFailed(std::string("this version does not support ") + kPlatformName + " (not installed)"); return; }
     }
     auto ver = VersionInfo::parse(g_latest);
-    if (!g_test && (!ver || meta.getVersion() != ver.unwrap())) { cleanup(); setFailed("the download's version is not the release's (not installed)"); return; }   // (a test build is judged by its hash, above, not by a version)
+    if (!g_test && (!ver || meta.getVersion() != ver.unwrap())) { cleanup(); setFailed("the download's version is not the release's (not installed)"); return; }
     if (auto ok = meta.checkTargetVersions(); !ok) { cleanup(); setFailed("the new version needs another game or Geode version: " + ok.unwrapErr()); return; }
     const std::filesystem::path dst = stdPath(Mod::get()->getPackagePath().string());
     const std::filesystem::path bak = stdPath(Mod::get()->getPackagePath().string() + ".bak");
@@ -307,21 +289,21 @@ void finishInstall(const std::filesystem::path& tmp, const std::string& shaText)
     std::filesystem::copy_file(tmp, dst, std::filesystem::copy_options::overwrite_existing, ec);
     if (ec) {
         const std::string why = ec.message();
-        std::filesystem::copy_file(bak, dst, std::filesystem::copy_options::overwrite_existing, ec);   // the old file back
+        std::filesystem::copy_file(bak, dst, std::filesystem::copy_options::overwrite_existing, ec);
         cleanup();
         setFailed("could not replace the file: " + why);
         return;
     }
     cleanup();
-    // Geode's restart notice: a requires-restart setting whose value changes (mod.json). The value is flipped, never reset, so the notice is not raised again at the next start.
+
     Mod::get()->setSavedValue<std::string>(kMarkKey, g_test ? got : std::string());
-    (void)Mod::get()->saveData();   // now: a game that is closed the hard way must not forget what is installed   // a test build leaves its mark; anything else clears it`n    Mod::get()->setSettingValue<bool>("update-flip", !Mod::get()->getSettingValue<bool>("update-flip"));
+    (void)Mod::get()->saveData();
     g_state = State::Staged;
     g_message = "installed " + g_latest + ": restart the game to finish";
     log::info("updater: {} installed over {} (the previous file is kept as {}); restart to finish", g_latest, utf8(dst), utf8(bak));
 }
 
-}  // namespace
+}
 
 State state() { return g_state; }
 std::string latestVersion() { return (g_state == State::Available || g_state == State::Downloading || g_state == State::Staged || g_state == State::Failed) ? g_latest : std::string(); }
@@ -344,13 +326,13 @@ void startCheck() {
     const std::string mark = g_test ? std::string() : Mod::get()->getSavedValue<std::string>(kMarkKey, "");
     const bool test = g_test;
     log::info("updater: checking {} (running {}{})", base, Mod::get()->getVersion().toVString(), test ? ", test channel" : "");
-    // A thread of its own with Geode's blocking request: the coroutine form (async::spawn) crashes the MSVC compiler this tree is built with.
+
     std::thread([base, test, mark] {
         Verdict v = decideCheck(base, test, mark);
         geode::queueInMainThread([v = std::move(v)] { applyVerdict(v); });
     }).detach();
 }
-}  // namespace
+}
 
 std::string selfTag() {
     std::string s = Mod::get()->getVersion().toVString();
@@ -358,7 +340,6 @@ std::string selfTag() {
     return s;
 }
 
-// The hash of the file in use, once, off the main thread (a 15 MB file: a few tens of ms), kept for the menu and the HUD and said in the log.
 void startHash() {
     static bool s_started = false;
     if (s_started) return;
@@ -391,7 +372,6 @@ void checkOnce() {
     startCheck();
 }
 
-// The play menu's Check button (any time but while a download or a restart is pending): the same check, its answer always said, whatever the setting check-updates.
 void checkNow() {
     if (g_state == State::Checking || g_state == State::Downloading || g_state == State::Staged) return;
     g_asked = true;
@@ -434,4 +414,4 @@ void restartGame() {
     utils::game::restart(true);
 }
 
-}  // namespace p1::updater
+}

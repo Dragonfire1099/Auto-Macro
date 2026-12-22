@@ -1,15 +1,9 @@
 #pragma once
-// Watchdog thread that reports which phase the main thread stalled in.
+
 #include "mod/solver_bridge.hpp"
 
 namespace p1 {
 
-// ============================================================
-// Stall detection. If the main thread stops, have a separate thread that does not stop say so:
-// every 2 seconds look at (g_tick, phase update count), and if neither has moved for 10 seconds
-// write "which phase it stalled in" to stall.txt.
-// Why the destination is separate from result.txt: (1) ofstream is not thread-safe
-// (2) updating result.txt would defeat the outer worker's no-update guard
 namespace stallwatch {
 
 enum Phase {
@@ -20,7 +14,7 @@ inline const char* kNames[PHASE_COUNT] = {
     "destroyPlayer", "levelComplete"
 };
 inline std::atomic<int> g_phase{IDLE};
-inline std::atomic<long long> g_seq{0};   // number of phase changes (liveness indicator)
+inline std::atomic<long long> g_seq{0};
 inline std::atomic<bool> g_run{false};
 inline std::thread g_thread;
 
@@ -29,7 +23,6 @@ inline void set(int p) {
     g_seq.fetch_add(1, std::memory_order_relaxed);
 }
 
-// Restore the parent phase on leaving (so "where we are now" stays correct even when nested)
 struct Mark {
     int prev;
     explicit Mark(int p) : prev(g_phase.load(std::memory_order_relaxed)) { set(p); }
@@ -41,7 +34,7 @@ inline void start() {
     g_thread = std::thread([] {
         std::ofstream f(std::string(DATA_DIR) + "/stall.txt", std::ios::app);
         long long lastSeq = -1, lastTick = -1;
-        int frozen = 0;   // neither phase nor tick is moving (a genuine freeze)
+        int frozen = 0;
         int reports = 0;
         while (g_run.load(std::memory_order_relaxed)) {
             std::this_thread::sleep_for(std::chrono::seconds(2));
@@ -65,8 +58,7 @@ inline void start() {
               << " locked=" << (p1 ? (int)p1->m_isLocked : -1)
               << " paused=" << (pl ? (int)pl->m_isPaused : -1)
               << " dual=" << (int)solver::g_dualSeen
-              // Show in numbers which wheel is spinning idle (only resets turning vs only
-              // deaths turning call for completely different fixes)
+
               << " pcCalls=" << g_pcCalls
               << " resets=" << solver::g_resetCalls
               << " dp1=" << solver::g_deathsP1 << " dp2=" << solver::g_deathsP2
@@ -80,6 +72,6 @@ inline void start() {
     g_thread.detach();
 }
 
-} // namespace stallwatch
+}
 
-}  // namespace p1
+}

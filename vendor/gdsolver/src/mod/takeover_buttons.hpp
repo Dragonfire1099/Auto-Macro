@@ -1,14 +1,5 @@
 #pragma once
-// On-screen buttons for the takeover (T296), so a touch screen can do what F8 / F7 / X do.
-//
-//   before a takeover (a menu Solve, or a replay armed for the takeover key):   [Takeover]            = F8
-//   while a person plays a takeover:                                            [Replay] [Hand back]    = F7, F8
-//
-// They sit on the right edge, a little below the middle: clear of the text column at the top left, of the replay panel and GD's pause button at the top right, of GD's practice buttons at the bottom
-// centre, of the Android key pad (touch_controls.hpp) at the bottom left and of the time / death boxes at the bottom right. The layer registers for touches ahead
-// of the game's own handlers and its menus (the key pad's priority) and claims a touch only when it lands on a button: every other tap goes to the game as a jump, exactly as without them.
-// A press does what the key does, by the same path: the key's flag is raised here and the hotkey poll (session_hotkeys.hpp) takes it at its next look, so F8 / F7 / X on a keyboard are
-// untouched. Not in a worker (cfg takeoverbtn=2 forces them there, for a test), off with takeoverbtn=0.
+
 #include <chrono>
 #include <Geode/Geode.hpp>
 
@@ -20,8 +11,8 @@
 namespace p1 {
 namespace takeoverbtn {
 
-constexpr int kTag = 0x51D90;   // (a tag on the scene: 0x51D50.. hud, 0x51D60.. itermap, 0x51D70 key pad, 0x51D71 progress bars, 0x51D80.. replay panel -- see replay_panel.hpp)
-constexpr float kBtnW = 92.f, kBtnH = 26.f, kGap = 5.f, kMargin = 14.f, kTopFrac = 0.59f, kFarGap = 16.f, kTopFrac2 = 0.40f;   // kTopFrac2: where the three rows of a takeover start (higher up, clear of the time box at the bottom right)   // in the game's design units (the window is 320 high); kTopFrac: the first button's top, as a fraction of the height from the top
+constexpr int kTag = 0x51D90;
+constexpr float kBtnW = 92.f, kBtnH = 26.f, kGap = 5.f, kMargin = 14.f, kTopFrac = 0.59f, kFarGap = 16.f, kTopFrac2 = 0.40f;
 
 inline bool wanted() {
     if (g_takeoverBtn <= 0) return false;
@@ -29,11 +20,10 @@ inline bool wanted() {
     return workerTag() == "local";
 }
 
-// What the person could press right now. (Menu Solve: the key asks to leave it; a replay armed by the key alone: the key takes the input over here.)
 inline int wantedMode() {
     if (!g_started || g_sessionOver) return 0;
     if (takeover::personDriving()) return 2;
-    if (g_takeSolveReq) return 0;   // already asked
+    if (g_takeSolveReq) return 0;
     if (takeover::keyOnly() && takeover::approaching()) return 1;
     if (g_uiSession && showingSolve()) return 1;
     return 0;
@@ -64,11 +54,11 @@ public:
         const float x = win.width - kMargin - kBtnW;
         if (mode == 1) {
             add(0, "Takeover", x, win.height * (1.f - kTopFrac) - kBtnH);
-        } else {   // two rows (GD's own practice buttons already remove a checkpoint: onDeleteCheck goes to takeover::removeByKey)
+        } else {
             float top = win.height * (1.f - kTopFrac2) - kBtnH;
-            add(1, "Replay", x, top);   // F7
-            add(3, takeover::g_fromSolve ? "Hand back" : "End", x, top - (kBtnH + kGap));   // F8: hands the plan back to the solver (a takeover from a Solve) or ends the takeover
-            // Abandon (F9; only a takeover that came from a Solve): what the person played is dropped and the solver goes on from the plan it had verified before. Set apart from Hand back, and it takes two taps.
+            add(1, "Replay", x, top);
+            add(3, takeover::g_fromSolve ? "Hand back" : "End", x, top - (kBtnH + kGap));
+
             if (takeover::g_fromSolve) add(4, "Abandon", x, top - 2.f * (kBtnH + kGap) - kFarGap);
         }
         this->scheduleUpdate();
@@ -77,7 +67,6 @@ public:
         return true;
     }
 
-    // Ahead of the game's own handlers and its menus (the key pad's priority); ccTouchBegan claims only the touches that land on a button.
     void registerWithTouchDispatcher() override {
         cocos2d::CCDirector::sharedDirector()->getTouchDispatcher()->addTargetedDelegate(this, -600, true);
     }
@@ -102,7 +91,7 @@ public:
 private:
     cocos2d::CCLayerColor* m_bg[5] = {};
     cocos2d::CCLabelBMFont* m_label[5] = {};
-    std::chrono::steady_clock::time_point m_armedAt{};   // Abandon: the first tap, if the second is to come within kConfirmS
+    std::chrono::steady_clock::time_point m_armedAt{};
     bool m_armed = false;
     static constexpr double kConfirmS = 2.0;
 
@@ -119,7 +108,6 @@ private:
         m_label[i] = lbl;
     }
 
-    // GD's pause menu sits over the level; its taps are not ours.
     bool blockedByMenu() {
         auto* pl = PlayLayer::get();
         return pl && (pl->getChildByType<PauseLayer>(0) != nullptr || (pl->getParent() && pl->getParent()->getChildByType<PauseLayer>(0) != nullptr));
@@ -153,7 +141,7 @@ private:
     }
 
 public:
-    // The first tap of Abandon is forgotten after kConfirmS (the layer's own frame, so it runs while the level does).
+
     void update(float) override {
         if (m_armed && std::chrono::duration<double>(std::chrono::steady_clock::now() - m_armedAt).count() >= kConfirmS) {
             m_armed = false;
@@ -162,15 +150,13 @@ public:
     }
 };
 
-// (test, cfg testkeys 300..303) A touch made the way the window makes one -- through the view's handleTouchesBegin / End, so the dispatcher's priorities and claims decide who gets it.
-// 0 / 1 / 2: the middle of the first / second / third row (Abandon) of the buttons showing; 3: the middle of the screen, where a tap is the game's jump.
 inline void testTap(int which) {
     using namespace cocos2d;
     auto* view = CCEGLView::sharedOpenGLView();
     if (!view) return;
     const auto win = CCDirector::sharedDirector()->getWinSize();
-    float dx = win.width - kMargin - kBtnW / 2.f, dy = win.height * (takeover::personDriving() ? kTopFrac2 : kTopFrac) + kBtnH / 2.f + (float)which * (kBtnH + kGap);   // from the top
-    if (which == 2) dy += kFarGap;   // the Abandon row sits apart
+    float dx = win.width - kMargin - kBtnW / 2.f, dy = win.height * (takeover::personDriving() ? kTopFrac2 : kTopFrac) + kBtnH / 2.f + (float)which * (kBtnH + kGap);
+    if (which == 2) dy += kFarGap;
     if (which == 3) { dx = win.width / 2.f; dy = win.height / 2.f; }
     const auto vp = view->getViewPortRect();
     float x = dx * view->getScaleX() + vp.origin.x, y = dy * view->getScaleY() + vp.origin.y;
@@ -180,7 +166,6 @@ inline void testTap(int which) {
     view->handleTouchesEnd(1, &id, &x, &y, 0.0);
 }
 
-// Every frame of the level (GJBaseGameLayer::update): the buttons follow the state. They hang from the level's scene, like the key pad.
 inline void tick() {
     if (!g_testTapHook) g_testTapHook = &testTap;
     auto* pl = PlayLayer::get();
@@ -197,5 +182,5 @@ inline void tick() {
     }
 }
 
-}  // namespace takeoverbtn
-}  // namespace p1
+}
+}

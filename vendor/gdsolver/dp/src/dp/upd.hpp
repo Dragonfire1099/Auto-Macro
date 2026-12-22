@@ -1,15 +1,5 @@
 #pragma once
-// A port of GD 2.209's (22091) update phase of the player as a pure function of the player's bytes: PlayerObject::update 0x4e6fc0 (with updateJump 0x4e9b80, which the
-// Ghidra project mislabels GameStatsManager::checkAchievement), updateTimeMod 0x4ff370's constants, and the rotation functions updateRotation 0x4ef390, FUN_1404ef5b0 (the
-// rotation step), FUN_1404eefa0, updateSlopeRotation 0x4eef20, convertToClosestRotation 0x4eb3b0.
-//
-// Same rules as collide.hpp: self-contained apart from collide.hpp (Mem, po::, Ctx, setYVelocity, flipGravity, runNormalRotation, runBallRotation), the player is the byte image
-// [0, 0xc80), float / double follow the decompile (a float expression stays float until it is converted), and what is not ported is counted in Ctx::unsupported, never
-// guessed. The sprite / particle / animation / sound / game-event code of the functions is left out: it writes nothing the physics reads. tools/upd_test.cpp compares the
-// result with the game's own entry / exit bytes (mod cfg ctupd=t0,t1 -> ctupd.csv).
-//
-// Fields the game writes that no physics reads and that a byte comparison must leave out: +0x99c / +0x998 / +0x9a0 (rand(), updateJump's first lines), +0x800 (_ftime64),
-// and the sprite / colour words (+0x8c..+0xa2, +0x111..+0x11a, ...).
+
 #include "dp/collide.hpp"
 #include "dp/spider.hpp"
 
@@ -17,13 +7,11 @@ namespace dp {
 namespace gdcol {
 namespace upd {
 
-// the player's setPosition (vtable +0xb8): the position, and both rect caches (+0x368, +0x369) marked dirty
 inline void setPlayerPosition(Mem& P, float x, float y) {
     setPosition(P, x, y);
     P.u8(0x369, 1);
 }
 
-// PlayerObject::updateTimeMod 0x4ff370: the speed word and the three constants it selects (the particle effect is left out).
 inline void updateTimeMod(Mem& P, float speed) {
     P.f32(0x9fc, speed);
     uint64_t c7c8 = 0, c7d0 = 0, c7c0 = 0x4017147b60000000ULL;
@@ -34,8 +22,7 @@ inline void updateTimeMod(Mem& P, float speed) {
     else if (speed == 1.3f || speed == 1.6f) { c7c8 = 0x402675c6c11a1123ULL; c7d0 = 0x3feec22467be553bULL; c7c0 = 0x401800008637bd06ULL; setHead = true; }
     if (setHead) { P.put<uint64_t>(0x7c8, c7c8); P.put<uint64_t>(0x7d0, c7d0); }
     P.put<uint64_t>(0x7c0, c7c0);
-    // (FUN_1404ff700, the particle rates, is visual and not ported.) A ball that is not locked or dashing starts its rotation over at the new speed: the stake fields are cleared and runBallRotation(1.0)
-    // sets the spin again (0x4ff6c5); a speed portal passed in the air as a ball gives +0x728 = 750.0 at the next step (wtcap w_<custom>_3430 t=3524).
+
     if (P.u8(po::ModeBall) && P.u8(0xa32) == 0 && P.u8(0x9ec) == 0) {
         P.put<uint16_t>(0x730, 0);
         P.u8(0x670, 0);
@@ -44,11 +31,8 @@ inline void updateTimeMod(Mem& P, float speed) {
     }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------------------------------------------------
-// The rotation functions (read from the disassembly, not the decompile: the decompile lost their float arguments). Everything is float except where said; the libm calls are
-// the UCRT's cosf / sinf / acosf / atan2f / atan2, which a build with the same CRT reproduces bit for bit.
 inline float getRot(const Mem& P) { return P.f32(0x38); }
-// PlayerObject::setRotation 0x501e70 (vtable +0x160): CCNode keeps the angle twice (+0x38, +0x3c); a change marks both rect caches dirty (+0x368, +0x369), sets +0x350 and decides the 90-degree flag +0x390
+
 inline void setRot(Mem& P, float r) {
     if (P.f32(0x38) != r || P.f32(0x3c) != r) {
         P.put<uint16_t>(0x368, 0x101);
@@ -59,7 +43,6 @@ inline void setRot(Mem& P, float r) {
     }
 }
 
-// FUN_140084c80: a spherical blend of two angles (radians), t in [0, 1]
 inline float angleSlerp(float a, float b, float t) {
     const float c1 = cosf(a * 0.5f), s1 = sinf(a * 0.5f);
     float c2 = cosf(b * 0.5f), s2 = sinf(b * 0.5f);
@@ -78,7 +61,6 @@ inline float angleSlerp(float a, float b, float t) {
     return (float)(r + r);
 }
 
-// PlayerObject::convertToClosestRotation 0x4eb3b0
 inline float convertToClosestRotation(const Mem& P, float A) {
     if (P.u8(po::ModeShip) || P.u8(po::ModeUfo) || P.u8(po::ModeWave) || P.u8(po::ModeSwing) || P.u8(po::ModeRobot) || P.u8(po::ModeSpider) || P.u8(0x9ec)) return A;
     int c = (int)getRot(P);
@@ -91,7 +73,6 @@ inline float convertToClosestRotation(const Mem& P, float A) {
     return (std::fabs(R - last) > std::fabs(R - cur)) ? cur : last;
 }
 
-// FUN_1404ef5b0: one step of the current rotation toward `tgtDeg`
 inline void rotateStep(Mem& P, float dt, float tgtDeg) {
     if (P.u8(0x9ec)) return;
     const float cur = getRot(P);
@@ -100,15 +81,13 @@ inline void rotateStep(Mem& P, float dt, float tgtDeg) {
     if (P.u8(po::ModeShip)) f *= 0.5f;
     else if (!P.u8(po::ModeUfo) && !P.u8(po::ModeWave) && !P.u8(po::ModeSwing) && !P.u8(po::ModeBall) && P.u8(0xa14) && !P.u8(po::OnSlope) && !P.u8(po::WasOnSlope)) f *= 3.0f;
     const float fd = f * dt;
-    const float t = (dt < fd) ? dt : fd;                           // minss: ties and NaN take f * dt
+    const float t = (dt < fd) ? dt : fd;
     float r = angleSlerp(curRad, tgtDeg * 0.0174532924f, t);
     r = r * 57.2957802f;
     if (P.u8(po::Platformer) && (P.u8(po::ModeShip) || P.u8(po::ModeUfo) || P.u8(po::ModeWave) || P.u8(po::ModeSwing)) && P.u8(po::OnSlope) && P.i32(0x9d0) > 0) r = tgtDeg;
     setRot(P, r);
 }
 
-// FUN_1404eefa0: the flying modes turn toward their direction of motion (the previous tick's position is the floats at +0xa00 / +0xa04, stored by GJBaseGameLayer::update after
-// updateRotation)
 inline void turnToMotion(Mem& P, float dt) {
     if (P.u8(po::OnSlope) || P.u8(0x9ec)) return;
     const float px = P.f32(po::PosX), py = P.f32(po::PosY);
@@ -125,11 +104,11 @@ inline void turnToMotion(Mem& P, float dt) {
     }
     const bool body = (Y * Y + X * X >= dt * 1.20000005f) || (P.u8(po::Platformer) && (P.u8(po::ModeShip) || P.u8(po::ModeUfo)));
     if (!body) return;
-    float ang = std::atan2(Y, X);                                  // atan2f
+    float ang = std::atan2(Y, X);
     const float cur = getRot(P);
     const float curRad = cur * 0.0174532924f;
     float blend = 0.150000006f;
-    if (P.u8(po::ModeUfo)) ang *= -0.400000006f;                  // 0x4ef139
+    if (P.u8(po::ModeUfo)) ang *= -0.400000006f;
     if (P.u8(0x660) && any) ang = 0.0f;
     if (any && P.u8(po::Leftward)) ang *= -1.0f;
     if (P.u8(po::ModeUfo)) {
@@ -153,7 +132,6 @@ inline void turnToMotion(Mem& P, float dt) {
     setRot(P, r * 57.2957802f);
 }
 
-// PlayerObject::updateSlopeRotation 0x4eef20 (dt: the step the caller of collidedWithSlopeInternal runs at)
 inline void updateSlopeRotation(Mem& P, float dt) {
     const float a = (float)(P.f64(0x938) * 57.295780181884766);
     float r = convertToClosestRotation(P, a);
@@ -161,7 +139,6 @@ inline void updateSlopeRotation(Mem& P, float dt) {
     rotateStep(P, dt, r);
 }
 
-// PlayerObject::updateRotation 0x4ef390 (dt: GJBaseGameLayer::update passes float((D / n) * 60), the sub-step in 1/60 s units)
 inline void updateRotation(Mem& P, float dt) {
     if (P.u8(0xa32) || P.u8(0x9ec)) return;
     if (!P.u8(po::ModeBall)) {
@@ -197,10 +174,6 @@ inline void updateRotation(Mem& P, float dt) {
     }
 }
 
-// PlayerObject::startDashing(ring) 0x4f3b20 (the sprite, particle and sound calls are left out), and the part of 0x4f43c0 that turns the player. A dash ring (type 0x25 / 0x26) calls it from ringJump.
-// The dash vector is read from the ring's rotation: a = -rot (flipped by 180 for a flipX ring, which is the vtable +0x4f8 byte -- assumed, no window has one), brought into (-180, 180], turned by the
-// player's sideways / leftward frame, mirrored into (-90, 90] and clamped to +-70; +0x580 keeps that angle, +0x570 / +0x578 the slope |tan| / -tan of it (read from the disassembly; the decompile
-// loses the float arguments). The platformer arm (FUN_1404eb320, the ring's +0x748 speed) is counted as not ported. Checked on w_<custom>_710 t=834: 570 = 0.398151, 578 = -0.398151, 580 = -21.71, rot 21.71.
 inline void startDashing(Ctx& c, const GObj* ring) {
     Mem& P = c.P;
     if (P.u8(0x9ec)) return;
@@ -210,7 +183,7 @@ inline void startDashing(Ctx& c, const GObj* ring) {
     P.u8(0x670, 0);
     P.i32(0x728, 0);
     if (P.u8(po::Platformer)) { ++c.unsupported; ++c.unsupportedBy[2007]; }
-    if (!P.u8(po::ModeWave) && P.u8(0x980)) P.u8(0x980, 0);   // (FUN_1404fe600, the sprite scale, is visual)
+    if (!P.u8(po::ModeWave) && P.u8(0x980)) P.u8(0x980, 0);
     float ang9 = (float)P.f64(0x580);
     if (ring) {
         P.put<int64_t>(0x590, (int64_t)ring->uid + 1);
@@ -234,7 +207,7 @@ inline void startDashing(Ctx& c, const GObj* ring) {
             const float rad = x9 * 0.01745329238474369f;
             const float vx = std::cos(rad), vy = std::sin(rad);
             const bool sideways = P.u8(0x9cb) != 0;
-            const float a1 = sideways ? vy : vx, b1 = sideways ? vx : vy;   // xmm2 / xmm1
+            const float a1 = sideways ? vy : vx, b1 = sideways ? vx : vy;
             const double d578 = (double)(b1 / std::fabs(a1));
             P.f64(0x578, d578);
             P.f64(0x570, std::fabs(d578));
@@ -248,9 +221,7 @@ inline void startDashing(Ctx& c, const GObj* ring) {
     P.f32(0xa34, 0.0f);
     P.f32(0xa38, 0.0f);
 }
-// PlayerObject::stopDashing 0x4f4850, the byte work: the dash flag and its start time go, the ring is forgotten, a ball starts its rotation over. For a cube / robot-less mode the player is turned to
-// the signed rotation of its child sprite (GD Win 2.2091 RVAs 0x4f4cc7..0x4f4d49).
-// The platformer arm (the carried speed) is counted as not ported.
+
 inline void stopDashing(Ctx& c) {
     Mem& P = c.P;
     if (!P.u8(0x9ec)) return;
@@ -265,7 +236,7 @@ inline void stopDashing(Ctx& c) {
         runBallRotation(P, 1.0f);
     }
 }
-// PlayerObject::playerIsFallingBugged 0x4f86d0 (the non-platformer arm and the sideways / swing arm; gravity is the double at +0x7d0)
+
 inline bool fallingBugged(const Mem& P) {
     const double g = P.f64(0x7d0), vy = P.f64(po::Vy);
     if (P.u8(po::Sideways) || P.u8(po::Platformer) || P.u8(po::ModeSwing) || P.u8(0x561)) {
@@ -276,13 +247,6 @@ inline bool fallingBugged(const Mem& P) {
     return P.u8(po::Upside) == 0 ? vy < (double)((float)d2 + (float)d2) : g + g < vy;
 }
 
-// The head of updateJump's flying branch (below, `clear95a`), asked of an image as a step leaves it: will the body's next update clear the velocity-limit exemption (+0x95a) before either
-// reader of it (the ship's thrust branch and the terminal clamp, both further down that branch)? A ship / ufo / wave / swing whose vy is inside the plain band, alive, not locked (playerUpdate
-// skips updateJump then) and not dashing (a release ends the dash in the buttons phase, before the update). The caller adds the one thing the image does not hold: no ring to press in the
-// buttons phase that comes first (a yellow / pink / blue / green ring writes vy and leaves the byte: buttons.hpp ringJump). With those the byte's value now is never read.
-// The band asked is the part the upright band (-6.4 / f, 8 / f) and the upside-down one (-8 / f, 6.4 / f) share: the body may be flipped before its update without the byte being written
-// (the other player's flip in a linked dual, selfshadow_dual.hpp partnerFlip; a teleport's gravity at the head), and a flip keeps vy or halves it (playerFlipGravity), so a vy inside the
-// shared part is inside the band the update will ask whichever way up the body is by then.
 inline bool exemptionClearedNext(const Mem& P) {
     if (!(P.u8(po::ModeShip) || P.u8(po::ModeUfo) || P.u8(po::ModeWave) || P.u8(po::ModeSwing))) return false;
     if (P.u8(0x9c8) || P.u8(0xa32) || P.u8(0x9ec)) return false;
@@ -291,19 +255,17 @@ inline bool exemptionClearedNext(const Mem& P) {
     return (double)(-6.4f / f22) < v && v < (double)-(-6.4f / f22);
 }
 
-// PlayerObject::updateJump 0x4e9b80. dt is the step (0 when pushButton calls it). The sprite / sound / game-event calls, rand() and _ftime64 are left out; what they would write
-// (+0x998 +0x99c +0x9a0 +0x800) is not written. spiderTestJump is spider.hpp; a call not ported is counted: animatePlatformerJump.
 inline void updateJump(Ctx& c, float dt) {
     Mem& P = c.P;
-    bool left = P.u8(0xb09) != 0, right = P.u8(0xb08) != 0;   // CVar14, CVar10
+    bool left = P.u8(0xb09) != 0, right = P.u8(0xb08) != 0;
     if (left && right) { if (P.u8(0xb0a) == 0) left = false; else right = false; }
     if (P.u8(po::Platformer) && P.u8(po::OnSlope)
         && (80.0f <= std::fabs(P.f32(0x6a0) * 57.29578f) || (40.0f <= std::fabs(P.f32(0x6a0) * 57.29578f) && P.u8(0x519 + 0) == 0 && false)))
         P.u8(po::G, 0);
-    // (the second half of that condition reads the slope object's byte +0x519 through the pointer at +0x680: platformer only, not carried)
-    const uint32_t uVar9 = P.u8(po::G) ? 0xd5u : 0u;           // +0x9a0
-    float fVar23 = (float)P.f64(0x7d0);                          // the gravity word
-    uint8_t H = P.u8(0x98d);                                     // CVar11
+
+    const uint32_t uVar9 = P.u8(po::G) ? 0xd5u : 0u;
+    float fVar23 = (float)P.f64(0x7d0);
+    uint8_t H = P.u8(0x98d);
     if (P.u8(po::ModeRobot)) H = (P.u8(0x98e) && H) ? 1 : 0;
     if (P.u8(po::ModeBall) || P.u8(po::ModeShip) || P.u8(po::ModeUfo) || P.u8(po::ModeWave) || P.u8(po::ModeSwing) || P.u8(po::ModeSpider)) fVar23 = 0.958199f;
     float fVar24 = fVar23;
@@ -317,7 +279,7 @@ inline void updateJump(Ctx& c, float dt) {
     const bool plat = P.u8(po::Platformer) != 0;
     auto finish = [&]() { P.u8(0x98f, P.u8(0x98d)); P.u8(0x990, P.u8(0x9a4)); };
     if (ship || ufo || wave || swing) {
-        // ---- the flying modes ----
+
         if (P.f32(0x9f8) != 1.0f) fVar22 = 0.85f;
         double v = P.f64(po::Vy);
         bool clear95a;
@@ -326,13 +288,13 @@ inline void updateJump(Ctx& c, float dt) {
         if (clear95a) P.u8(0x95a, 0);
         if (!ship) {
             if (!ufo) {
-                if (!swing) {                                      // wave
+                if (!swing) {
                     const int iVar2 = upside ? -1 : 1, iVar13 = P.u8(0x98d) ? 1 : -1;
                     setYVelocity(P, (double)((float)iVar2 * 8.0f * (float)iVar13));
                     setYVelocity(P, (double)P.f32(0x9fc) * P.f64(0x7c0) * (double)iVar2 * (double)iVar13);
                     goto clampTail;
                 }
-                // swing
+
                 if (P.u8(0x98e) && P.u8(0x98d)) {
                     P.u8(0x98e, 0);
                     const double v0 = P.f64(po::Vy);
@@ -341,7 +303,7 @@ inline void updateJump(Ctx& c, float dt) {
                 }
                 fVar22 = 1.0f;
                 fVar20 = 1.0f;
-            } else {                                              // ufo
+            } else {
                 if (P.u8(0x98e) && P.u8(0x98d)) {
                     P.u8(0x98e, 0);
                     float fv = P.f32(0x9f8) != 1.0f ? 8.0f : 7.0f;
@@ -349,7 +311,7 @@ inline void updateJump(Ctx& c, float dt) {
                     if (!upside) { target = (double)(fv * 1.0f * fVar22); eq = target == P.f64(po::Vy); lt = target < P.f64(po::Vy); }
                     else { target = (double)(fv * -1.0f * fVar22); eq = P.f64(po::Vy) == target; lt = P.f64(po::Vy) < target; }
                     if (!lt && !eq) {
-                        setYVelocity(P, target);                   // (the decompile lost the argument; the disassembly: D((sgnUD * f7) * F22), 0x4eaa35)
+                        setYVelocity(P, target);
                         if ((P.u8(po::WasOnSlope) || P.u8(po::OnSlope)) && 0.0f < P.f32(0x9bc)) {
                             const double v1 = P.f64(po::Vy);
                             setYVelocity(P, (double)(P.f32(0x9bc) * 0.5f) + v1);
@@ -361,12 +323,12 @@ inline void updateJump(Ctx& c, float dt) {
                     }
                 }
             }
-            {   // the shared tail 0x4eac53 (decompile line 199, whose argument the decompile lost; read from the disassembly): the gravity step of the UFO and the swing
+            {
                 float t;
                 if (ufo) {
                     float m = 0.8f;
                     if (!fallingBugged(P)) m = 1.2f;
-                    t = (((float)(P.u8(po::Upside) ? -1 : 1) * (dt * fVar24)) * m) * 0.5f / fVar22;   // (the game reads +0x9c7 again here: the swing's flip above has turned it)
+                    t = (((float)(P.u8(po::Upside) ? -1 : 1) * (dt * fVar24)) * m) * 0.5f / fVar22;
                 } else {
                     const float s = P.f32(0x9f8) != 1.0f ? 0.6f : 0.4f;
                     t = ((float)(P.u8(po::Upside) ? -1 : 1) * (dt * fVar24)) * s;
@@ -374,19 +336,19 @@ inline void updateJump(Ctx& c, float dt) {
                 setYVelocity(P, (double)(-t) + P.f64(po::Vy));
             }
             if (P.u8(0x98d)) P.u8(0xa14, 0);
-        } else {                                                  // ship
+        } else {
             float fv19 = fVar19;
             uint8_t Hh = P.u8(0x98d);
             bool take = false;
-            if (!Hh) { if (P.u8(0x95a)) take = true; else { /* ea89d */ if (!fallingBugged(P)) fv19 = 1.2f; } }
+            if (!Hh) { if (P.u8(0x95a)) take = true; else {  if (!fallingBugged(P)) fv19 = 1.2f; } }
             else if (!P.u8(0x95a)) { fv19 = -1.0f; }
             else take = true;
             if (take) {
-                // ea872
+
                 const double vv = P.f64(po::Vy);
                 if (!upside) { if (vv <= 0.0 && vv != 0.0) fv19 = -1.0f; }
                 else if (0.0 < vv) fv19 = -1.0f;
-                // ea89d
+
                 Hh = P.u8(0x98d);
                 if (!Hh && !fallingBugged(P)) fv19 = 1.2f;
             }
@@ -419,7 +381,7 @@ inline void updateJump(Ctx& c, float dt) {
         finish();
         return;
     }
-    // ---- cube, ball, robot, spider ----
+
     fVar23 = 1.0f;
     if (ball) fVar23 = 0.6f; else if (spider) fVar23 = 0.6f; else if (robot) fVar23 = 0.9f;
     bool bVar15, bVar16;
@@ -445,7 +407,7 @@ inline void updateJump(Ctx& c, float dt) {
                 float fj = (float)P.f64(0x7c8);
                 if (robot) fj = fj * 0.5f;
                 if (uVar9 != 0xd5u) { fj = 9999.0f; P.u8(0x95a, 1); }
-                if (plat && bVar15) c.unsupported += 1, ++c.unsupportedBy[2001];     // the platformer's jump ramp (+0xb44, +0xb60, +0xb00)
+                if (plat && bVar15) c.unsupported += 1, ++c.unsupportedBy[2001];
                 setYVelocity(P, (double)((float)dir * fj * fVar22));
                 if (P.u8(po::WasOnSlope) || P.u8(po::OnSlope)) {
                     const float f9bc = P.f32(0x9bc);
@@ -469,8 +431,8 @@ inline void updateJump(Ctx& c, float dt) {
                     }
                 }
                 P.u8(0x7eb, 1);
-                // _ftime64 -> +0x800 (wall clock): not written
-                if (P.u8(0x7ec)) P.u8(0xa90, 1);                       // incrementJumps 0x4eae50 (the layer's jump statistics and rand() aside)
+
+                if (P.u8(0x7ec)) P.u8(0xa90, 1);
                 if (!ball) {
                     if (!robot) {
                         if (!spider && P.u8(0xa32) == 0 && P.u8(0x9ec) == 0) {
@@ -486,17 +448,17 @@ inline void updateJump(Ctx& c, float dt) {
                     P.u8(0x7f0, 0);
                     P.u8(0x98d, 0);
                 }
-                if (plat) c.unsupported += 1, ++c.unsupportedBy[2002];       // animatePlatformerJump
+                if (plat) c.unsupported += 1, ++c.unsupportedBy[2002];
                 finish();
                 return;
             }
         } else if (P.u8(0x9ec) == 0) {
-            spider::spiderTestJump(c);                                              // 0x4f2540
+            spider::spiderTestJump(c);
             finish();
             return;
         }
     }
-    if (P.u8(0xa24)) {                                                       // rising out of a jump
+    if (P.u8(0xa24)) {
         if (robot && P.u8(0x98d) && P.u8(0x9a4) == 0 && P.f64(0x838) < 1.5) {
             P.f64(0x838, (double)(dt * 0.1f) + P.f64(0x838));
             setYVelocity(P, (double)((float)dir * dt * fVar24 * fVar23) + P.f64(po::Vy));
@@ -519,7 +481,7 @@ inline void updateJump(Ctx& c, float dt) {
     if (fallingBugged(P) && (!plat || 0.05000000447034836 <= P.f64(po::Time) - P.f64(0xa18) || !bVar16)) P.u8(po::G, 0);
     {
         const double d17 = (double)((float)dir * dt * fVar24 * fVar23);
-        setYVelocity(P, P.f64(po::Vy) - d17);                                // (0x4ea569: [0x9a8] - D((sgnUD * (dt * G11)) * M); the decompile scrambles the operands)
+        setYVelocity(P, P.f64(po::Vy) - d17);
     }
     {
         double d17 = P.f64(po::Vy);
@@ -529,7 +491,7 @@ inline void updateJump(Ctx& c, float dt) {
         if (d17 != d21) d17 = std::round((d17 - d21) * 1000.0) / 1000.0 + d21;
         P.f64(po::Vy, d17);
         const bool below = !upside ? (d17 < -0.25 && !(d17 == -0.25)) : (0.25 < d17);
-        // `bVar16 = -0.25 < d17; bVar15 = d17 == -0.25` for an upright body: the branch is taken when d17 < -0.25 (upside: d17 > 0.25)
+
         if (below && !ball && !spider && !robot && P.u8(0x730) == 0 && P.u8(po::OnSlope) == 0 && P.u8(0x660) == 0
             && (!plat || P.u8(0xa14) == 0) && P.u8(0xa32) == 0 && P.u8(0x9ec) == 0) {
             P.put<uint16_t>(0x730, 0);
@@ -546,8 +508,6 @@ inline void updateJump(Ctx& c, float dt) {
     finish();
 }
 
-// PlayerObject::update 0x4e6fc0 (the physics; the colour fades, the particle systems, the streak, the texture and the platformer's dash stop are left out).
-// `updateJumpFn` is updateJump 0x4e9b80 (it is called first, only when the body is not locked).
 template <class UpdateJump>
 inline void playerUpdate(Ctx& c, float dt, UpdateJump&& updateJumpFn) {
     Mem& P = c.P;
@@ -560,13 +520,13 @@ inline void playerUpdate(Ctx& c, float dt, UpdateJump&& updateJumpFn) {
         if (b00 > 1000.0) P.put<uint64_t>(0xb00, 0x408f400000000000ULL);
         else if (b00 < -1000.0) P.put<uint64_t>(0xb00, 0xc08f400000000000ULL);
     }
-    if (P.u8(0x9c8)) return;                                  // dead
-    // ccpDistance(&prev, &pos) is unused; prev := pos
+    if (P.u8(0x9c8)) return;
+
     P.f32(po::PrevX, P.f32(po::PosX));
     P.f32(po::PrevY, P.f32(po::PosY));
     P.f32(0xabc, 0.0f);
-    if (P.u8(0xa32) == 0) {                                   // not locked
-        updateJumpFn(c, fVar39);                              // (the disassembly passes dt * 0.9, the decompile hides the argument)
+    if (P.u8(0xa32) == 0) {
+        updateJumpFn(c, fVar39);
         if (P.i32(0xb90) > 0) {
             float fVar33 = 1.0f;
             if (P.u8(po::ModeShip)) fVar33 = 0.47f;
@@ -602,10 +562,10 @@ inline void playerUpdate(Ctx& c, float dt, UpdateJump&& updateJumpFn) {
                 }
             }
         }
-        if (P.u8(0x9ec)) P.f64(po::Vy, 0.0);                  // dashing: no vertical speed
+        if (P.u8(0x9ec)) P.f64(po::Vy, 0.0);
         const double dVar30 = (double)fVar39;
         double dVar36 = dVar30 * P.f64(po::Vy);
-        if (P.u8(po::Platformer)) c.unsupported += 1, ++c.unsupportedBy[2000];   // updateMove 0x4e8310 is not ported
+        if (P.u8(po::Platformer)) c.unsupported += 1, ++c.unsupportedBy[2000];
         const bool dash = P.u8(0x9ec) != 0;
         const bool plat = P.u8(po::Platformer) != 0;
         double dVar38 = plat ? P.f64(0xb00) : (double)P.f32(0x9fc) * P.f64(0x7c0);
@@ -635,7 +595,7 @@ inline void playerUpdate(Ctx& c, float dt, UpdateJump&& updateJumpFn) {
         double dy = dVar36;
         if (P.u8(po::Sideways)) { dx = dVar36; dy = dVar38 + P.f64(0x9e0); }
         setPosition(P, P.f32(po::PosX) + (float)dx, P.f32(po::PosY) + (float)dy);
-        P.u8(0x369, 1);                                   // CCNode / GameObject::setPosition marks both rect caches dirty (collide.hpp's setPosition writes 0x368 only)
+        P.u8(0x369, 1);
         P.f64(0x9e0, 0.0);
         const double pend = P.f64(0x9d8);
         if (pend != 0.0) {
@@ -646,7 +606,7 @@ inline void playerUpdate(Ctx& c, float dt, UpdateJump&& updateJumpFn) {
             P.f64(0x9d8, pend - d);
         }
     }
-    // the tail of update: the registers the next step's buttons read, and the counters
+
     P.u8(0x8b8, 0);
     P.u8(0x991, P.u8(0x98d));
     P.u8(0x992, P.u8(0x98e));
@@ -655,9 +615,9 @@ inline void playerUpdate(Ctx& c, float dt, UpdateJump&& updateJumpFn) {
         P.i32(off, P.i32(off) - 1);
     P.f32(0xb94, 0.0f);
     P.f32(0xb98, 0.0f);
-    P.put<uint64_t>(0xba8, 0);   // the force ids' map is emptied (FUN_14016edd0)
+    P.put<uint64_t>(0xba8, 0);
 }
 
-}  // namespace upd
-}  // namespace gdcol
-}  // namespace dp
+}
+}
+}

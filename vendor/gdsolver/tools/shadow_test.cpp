@@ -1,8 +1,4 @@
-// shadow_test: dp/src/dp/shadow.hpp (the contact shadow, which carries its own image from tick to tick) against the game's entry / exit bytes of the collision pass.
-//   shadow_test <ctraw.csv> <objrects.txt> [--from T] [--to T] [--verbose] [--tail N]
-// Per row the shadow is given only what the update phase produced (x, y, vy, mode, size, gravity, speed) -- never the game's contact bytes -- and what it
-// returns is compared with the game's exit: y, vy, G, G2, BOOST, on-slope, gravity and the uids of the floor, the ceiling and the ramp.
-//   cl /std:c++17 /O2 /EHsc /I dp/src tools/shadow_test.cpp
+
 #include "dp/shadow.hpp"
 
 #include <cstdio>
@@ -38,12 +34,12 @@ int main(int argc, char** argv) {
     if (argc < 3) { std::fprintf(stderr, "usage: shadow_test ctraw.csv objrects.txt [--from T] [--to T] [--verbose]\n"); return 2; }
     long long from = 0, to = 1LL << 60;
     bool verbose = false, resync = false, autoJump = false;
-    int who = 1;   // which player's passes: 1, or 2 on a capture taken with ctrawp2=1
-    std::vector<size_t> forceOffs;   // words of the game's entry image the shadow is given anyway (to find which carried word matters)
+    int who = 1;
+    std::vector<size_t> forceOffs;
     int show = 10;
-    std::string dumpPath;       // --dump <dump.csv of the same run>: the game's own death, to compare with the shadow's (the pass's return value is not the death: it is 0 on the pass that kills)
-    bool fixRadius = false;     // --fixradius: the level keeps fixRadiusCollision (levelsettings.txt)
-    std::map<long long, int> gdDead;   // tick -> the dump's dead column (attempt 1 only)
+    std::string dumpPath;
+    bool fixRadius = false;
+    std::map<long long, int> gdDead;
     for (int i = 3; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--from") from = std::atoll(argv[++i]);
@@ -91,7 +87,7 @@ int main(int argc, char** argv) {
             o.sy0 = num(v, "sy0"); o.sy1 = num(v, "sy1");
             objs.push_back(o);
         }
-        if (const char* obbPath = std::getenv("ST_OBB")) {   // obb.txt (uid,id,type,cx,cy,rot,x0,y0..x3,y3,oob): GD's own oriented-box corners, instead of a size solved from sibling objects
+        if (const char* obbPath = std::getenv("ST_OBB")) {
             std::ifstream ob(obbPath);
             std::string ol;
             std::getline(ob, ol);
@@ -157,7 +153,7 @@ int main(int argc, char** argv) {
         if (v.size() < 8) continue;
         const long long tick = std::atoll(v[1].c_str());
         if (tick < from || tick > to) continue;
-        if (tick <= 13) continue;   // the level is still starting: the game returns 1 from the pass
+        if (tick <= 13) continue;
         if (std::atoi(v[2].c_str()) != who) continue;
         const auto pre = unhex(split(v[6], ';')[0]);
         const auto post = unhex(split(v[7], ';')[0]);
@@ -175,10 +171,10 @@ int main(int argc, char** argv) {
         else if (pre[0x9c5]) in.mode = 5; else if (pre[0x9c6]) in.mode = 6; else if (pre[0x9cc]) in.mode = 7;
         in.held = pre[0x98d] != 0;
         in.noAutoJump = !autoJump;
-        in.rot = at<float>(pre, 0x38);   // the body's sprite rotation: the player's oriented box turns by it (a rotated hazard is tested against that box)
+        in.rot = at<float>(pre, 0x38);
         in.useRot = true;
         in.fixRadius = fixRadius;
-        in.jumped = !autoJump && pre[po::Boost] != 0 && sh.img.u8(po::Boost) == 0;   // (what the press side would tell the shadow)   // (what the press side would tell the shadow)
+        in.jumped = !autoJump && pre[po::Boost] != 0 && sh.img.u8(po::Boost) == 0;
         {
             const auto parts = split(v[6], ';');
             const auto pq = split(parts[7], ':');
@@ -197,7 +193,7 @@ int main(int argc, char** argv) {
         const ShadowOut out = sh.step(in, cands);
         ++rows;
         if (out.seeded) { ++seededRows; lastTick = tick; }
-        if (tick < lastTick + 3) continue;   // the first ticks after a seed carry the template's words
+        if (tick < lastTick + 3) continue;
         ++compared;
         std::map<size_t, int> puid;
         {
@@ -226,7 +222,7 @@ int main(int argc, char** argv) {
         cmp("snap", out.snap == (int)gpost(po::SnappedTo));
         cmp("ret", (out.ret != 0) == (std::atoi(v[5].c_str()) != 0));
         if (!gdDead.empty() && gdDead.count(tick + 1) && gdDead.count(tick)) {
-            // the dump row of tick+1 is the state after this pass (see the ccl probe: pass t <-> dump t+1): dead there and not before = the pass called destroyPlayer
+
             const bool gd = gdDead[tick + 1] != 0 && gdDead[tick] == 0;
             deathsGd += gd;
             deathsShadow += out.died;
@@ -235,7 +231,7 @@ int main(int argc, char** argv) {
             if (out.died != gd) std::printf("DEATH MISMATCH row %lld: game %s, shadow %s (line %d, uid %d)\n", tick, gd ? "died" : "alive", out.died ? "died" : "alive", out.why, out.whyUid);
         }
         if (any) ++rowsBad;
-        if (any && resync) {   // one wrong row must not colour the rest: carry the game's own exit image on
+        if (any && resync) {
             Mem g(post.size());
             g.b = post;
             for (size_t off : {(size_t)0x5e8, (size_t)0x5f0, (size_t)0x600, (size_t)0x608, (size_t)0x610, (size_t)0x618, (size_t)0x678, (size_t)0x680, (size_t)0x890}) {

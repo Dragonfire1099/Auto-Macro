@@ -16,12 +16,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "py"))
-from gdtas.paths import LAB  # noqa: E402
+from gdtas.paths import LAB
 
 DIFFERS_TSV = LAB / "notes" / "selfshadow-differs-table-1030.tsv"
 TRIG_RE = re.compile(r"timeline|Options|Gravity|Teleport|teleport trigger|trigger-write")
 INF = 1 << 60
-
 
 def trigger_windows() -> dict[str, str]:
     out = {}
@@ -31,7 +30,6 @@ def trigger_windows() -> dict[str, str]:
             m = TRIG_RE.search(" ".join(c[4:]))
             out[c[0]] = m.group(0)
     return out
-
 
 def first_fail(arm: dict, gd_death: int, to: int) -> tuple[int, str]:
     cands = []
@@ -53,7 +51,6 @@ def first_fail(arm: dict, gd_death: int, to: int) -> tuple[int, str]:
     if not cands:
         return INF, ""
     return min(cands)
-
 
 def main() -> int:
     d = Path(sys.argv[1])
@@ -103,7 +100,6 @@ def main() -> int:
     (d / "totals.txt").write_text("\n".join(tl) + "\n", encoding="utf-8")
     print("\n".join(tl))
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

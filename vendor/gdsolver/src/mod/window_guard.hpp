@@ -1,18 +1,5 @@
 #pragma once
-// The game window held at the size it was launched with (cfg windowguard; off in the mod as shipped,
-// on for the verification workers, whose launcher writes windowguard=1).
-//
-// A worker's save fixes the resolution GD comes up at (py/gdtas/gdsave.py), but nothing kept the
-// window there afterwards: moving it across displays resizes it, and two workers launched from the
-// same resolution index were measured at 1,660x934 and 1,706x960 client pixels on 2026-10-14. The
-// size is not cosmetic. The screen width moves the firing tick of camera-driven triggers (gdsave.py's
-// note, lv19 on 2026-08-07), and the height picks the saw radii a level loads with (heights up to
-// 864 against 900 and up).
-//
-// The launch size is taken when the mod loads, from the window GD created out of the save. Before a
-// level is entered and before every head reset of a driven session, a window that is not at that
-// size is put back, the way GD's own resolution setting resizes it (PlatformToolbox::resizeWindow:
-// CCEGLView::resizeWindow, then centerWindow), and result.txt gets a `window:` line saying so.
+
 #include <Geode/Geode.hpp>
 #include <cmath>
 #include <string>
@@ -25,8 +12,6 @@ inline void noteLaunch() {
     if (auto* v = cocos2d::CCEGLView::sharedOpenGLView()) g_launch = v->getFrameSize();
 }
 
-// `where` names the caller in the line; `say` writes one for a window already at its size too (the
-// level entry, so every level's log records the size it ran at). Returns whether it was put back.
 template <class Write>
 inline bool enforce(const char* where, bool say, Write&& write) {
     auto* v = cocos2d::CCEGLView::sharedOpenGLView();
@@ -53,4 +38,4 @@ inline bool enforce(const char* where, bool say, Write&& write) {
     return true;
 }
 
-}  // namespace windowguard
+}

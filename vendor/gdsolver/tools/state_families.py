@@ -14,7 +14,6 @@ FAMILIES = {
     'lineage': 'parent',
 }
 
-
 def family_of():
     m = {}
     for fam, names in FAMILIES.items():

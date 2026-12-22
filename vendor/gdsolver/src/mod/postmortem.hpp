@@ -1,21 +1,11 @@
 #pragma once
-// Crash post-mortem: terminate / invalid-parameter / SEH handlers that write one last line.
+
 #include "mod/hookdepth.hpp"
 
 namespace p1 {
 
-// ============================================================
-// Post-mortem of hard deaths (postmortem). Geode's crash handler only covers the SEH path, and
-// uncaught C++ exceptions (bad_alloc etc.) or CRT invalid parameter leave not a single line, so
-// we insert a one-line write to result.txt into the dying path itself.
-// std::ofstream / std::string are not used for the write — this can run in the middle of a
-// bad_alloc, so no allocating tool can be used (fopen + fprintf only).
-// ============================================================
 namespace postmortem {
 
-// Private bytes of the process (MB). The OOM hypothesis can only be judged by "the value at the
-// moment of the crash". Resolve kernel32's K32GetProcessMemoryInfo dynamically to avoid
-// linking psapi
 inline int privateMB() {
 #ifdef GEODE_IS_WINDOWS
     struct PMC {
@@ -37,7 +27,7 @@ inline int privateMB() {
     return -1;
 #endif
 }
-// ...and the working set (MB), the same call's other field, for the memory census (cfg memcensus).
+
 inline int workingSetMB() {
 #ifdef GEODE_IS_WINDOWS
     struct PMC {
@@ -60,8 +50,6 @@ inline int workingSetMB() {
 #endif
 }
 
-// Emit one line to both result.txt and crash_postmortem.txt.
-// result.txt is truncated at the next session start, so keep an append-only copy
 inline void emit(const char* line) {
     static const char* names[2] = { "/result.txt", "/crash_postmortem.txt" };
     for (int k = 0; k < 2; ++k) {
@@ -76,12 +64,6 @@ inline void emit(const char* line) {
     }
 }
 
-// Early detection of heap corruption (cfg `heapcheck=<attempts>`, 0=disabled). Heap corruption
-// surfaces the next time the allocator touches it (0xC0000374, instant kill, no handler runs),
-// so validate every heap every N attempts and bracket the broken interval by attempt number.
-// Slow, so disabled by default.
-// HeapValidate can effectively do nothing on the segment heap, so also return the number of
-// walked blocks so the caller can judge whether the check had any teeth
 inline bool heapOk(int* heapsOut = nullptr, long long* blocksOut = nullptr) {
 #ifdef GEODE_IS_WINDOWS
     HANDLE heaps[64];
@@ -92,11 +74,11 @@ inline bool heapOk(int* heapsOut = nullptr, long long* blocksOut = nullptr) {
     bool ok = true;
     for (DWORD i = 0; i < n; ++i) {
         if (!HeapValidate(heaps[i], 0, nullptr)) { ok = false; break; }
-        // HeapWalk actually traverses the blocks = evidence that the check was not a no-op
+
         PROCESS_HEAP_ENTRY e{};
         e.lpData = nullptr;
         while (HeapWalk(heaps[i], &e)) {
-            if (++blocks > 2000000) break;   // cap (so a pathologically large heap cannot hang us)
+            if (++blocks > 2000000) break;
         }
     }
     if (blocksOut) *blocksOut = blocks;
@@ -107,18 +89,15 @@ inline bool heapOk(int* heapsOut = nullptr, long long* blocksOut = nullptr) {
 #endif
 }
 
-// Where the section search was when something ended the process (set by hooks_gamelayer's search:
-// the step of an expansion it was in, the layer and the node). 0 = not in a search.
 inline volatile int g_secPhaseDepth = -1, g_secPhaseNode = -1;
-// The step is a class so that, in a test-instrument build with cfg `heapphase_testonly=<n>`, every change of step validates the heaps first (see
-// heapPhaseCheck below): a heap corruption surfaces at a later free, and the step where the check first fails brackets the write that did it.
+
 struct SecPhase {
     volatile int v = 0;
     operator int() const { return v; }
     inline SecPhase& operator=(int n);
 };
 inline SecPhase g_secPhase;
-// ...and what each step is (the numbers the search writes into g_secPhase).
+
 inline const char* secPhaseName(int p) {
     switch (p) {
     case 1: return "layer-start";
@@ -156,9 +135,6 @@ inline const char* secPhaseName(int p) {
     }
 }
 
-// cfg `heapphase_testonly=<n>` (n >= 1; test-instrument builds): validate every heap before the section search changes step, at most once every n-1 ms
-// (1 = every change). The first failure is written once, with the step it was found going into and the one before. Slow on a large heap: the search
-// runs several times slower, which a search with a clock in it can notice.
 inline void heapPhaseCheck(int from, int to) {
 #ifdef GEODE_IS_WINDOWS
     static bool failed = false;
@@ -187,8 +163,7 @@ inline void heapPhaseCheck(int from, int to) {
     (void)from; (void)to;
 #endif
 }
-// cfg `phasefile_testonly=1` (test-instrument builds): the step the search is in, written over the same line of <data>/secphase.txt at every change, so a
-// process the heap kills (0xC0000374 runs no handler) still says where it was.
+
 inline void phaseFileWrite(int from, int to) {
     static FILE* f = nullptr;
     if (!f) {
@@ -223,8 +198,7 @@ inline void writeRaw(const char* what) {
 inline std::terminate_handler g_prevTerminate = nullptr;
 
 inline void onTerminate() {
-    // Uncaught C++ exceptions pass through here. This is the only point where the type and
-    // what() can be recorded
+
     char buf[512];
     const char* kind = "terminate() with no active exception";
     try {
@@ -236,7 +210,7 @@ inline void onTerminate() {
         kind = "uncaught non-std exception";
     }
     writeRaw(kind);
-    if (g_prevTerminate) g_prevTerminate();   // also run Geode's handler
+    if (g_prevTerminate) g_prevTerminate();
     std::abort();
 }
 
@@ -248,9 +222,6 @@ inline void onInvalidParameter(const wchar_t*, const wchar_t*, const wchar_t*,
 
 inline LPTOP_LEVEL_EXCEPTION_FILTER g_prevFilter = nullptr;
 
-// Record the crash site as module+offset. On a stack overflow (0xC00000FD) Geode's crash log
-// produces not a single line (there is no stack left to run the handler on).
-// No allocating tool can be used, so CaptureStackBackTrace + fixed buffers only
 inline void writeBacktrace(const char* tag = "FATAL:") {
     void* frames[32];
     USHORT n = CaptureStackBackTrace(0, 32, frames, nullptr);
@@ -273,10 +244,6 @@ inline void writeBacktrace(const char* tag = "FATAL:") {
     }
 }
 
-// Tally the return addresses on the stack to name "what recursed".
-// CaptureStackBackTrace only sees the handler's own stack, so on a stack overflow scan upward
-// from the crashed thread's Rsp and count by module+offset. No allocation at all (fixed table
-// of 32 entries)
 inline void writeStackScan(EXCEPTION_POINTERS* ep) {
 #ifdef _M_X64
     if (!ep || !ep->ContextRecord) return;
@@ -287,7 +254,7 @@ inline void writeStackScan(EXCEPTION_POINTERS* ep) {
     MEMORY_BASIC_INFORMATION mbi{};
     if (!VirtualQuery((LPCVOID)rsp, &mbi, sizeof(mbi))) return;
     ULONG_PTR end = (ULONG_PTR)mbi.BaseAddress + mbi.RegionSize;
-    if (end > rsp + 0x40000) end = rsp + 0x40000;   // 256KB is enough (bounds the time)
+    if (end > rsp + 0x40000) end = rsp + 0x40000;
     for (ULONG_PTR p = rsp; p + 8 <= end; p += 8) {
         ULONG_PTR v = *(ULONG_PTR*)p;
         if (v < 0x10000) continue;
@@ -321,9 +288,6 @@ inline void writeStackScan(EXCEPTION_POINTERS* ep) {
 #endif
 }
 
-// A C++ exception thrown inside a section search (g_secPhase set), seen at the throw -- the search
-// catches it and gives the search up, by which time the frames that threw are gone. The first few of
-// a session print where it was thrown (`secthrow:` lines, module+offset).
 inline volatile LONG g_secThrows = 0;
 inline LONG WINAPI onFirstChance(EXCEPTION_POINTERS* ep) {
     if (ep && ep->ExceptionRecord && ep->ExceptionRecord->ExceptionCode == 0xE06D7363 && g_secPhase != 0
@@ -345,7 +309,7 @@ inline LONG WINAPI onUnhandled(EXCEPTION_POINTERS* ep) {
     writeRaw(buf);
     writeBacktrace();
     writeStackScan(ep);
-    // Do not clobber the previous occupant (Geode's crash log)
+
     return g_prevFilter ? g_prevFilter(ep) : EXCEPTION_CONTINUE_SEARCH;
 }
 #endif
@@ -365,6 +329,6 @@ inline void install() {
 #endif
 }
 
-} // namespace postmortem
+}
 
-}  // namespace p1
+}

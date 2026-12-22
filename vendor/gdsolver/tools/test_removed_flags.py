@@ -25,18 +25,16 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
-import gen_removed_flags as gen  # noqa: E402
-from check_code_only_diff import strip_comments  # noqa: E402
+import gen_removed_flags as gen
+from check_code_only_diff import strip_comments
 
 CLI = ROOT / "dp" / "src" / "dp" / "cli.hpp"
 MESSAGE = "leveldp: {arg} was removed in {removed}; the behaviour is fixed (since {since})"
 SCAN_DIRS = [("dp/src", (".hpp", ".cpp", ".h")), ("src", (".hpp", ".cpp", ".h")),
              ("py", (".py",)), ("mcp", (".py",)), ("tools", (".py", ".ps1")), ("scripts", (".ps1", ".py"))]
 
-
 def rows():
     return gen.parse(gen.SOURCE.read_text(encoding="utf-8"))
-
 
 class Source(unittest.TestCase):
     def test_parses_and_is_not_empty(self):
@@ -45,7 +43,6 @@ class Source(unittest.TestCase):
     def test_every_line_has_a_reason(self):
         for spelling, _, _, reason in rows():
             self.assertTrue(reason, spelling)
-
 
 class GeneratedHeader(unittest.TestCase):
     def test_a_header_is_what_the_text_makes(self):
@@ -57,7 +54,6 @@ class GeneratedHeader(unittest.TestCase):
         r = subprocess.run([sys.executable, str(HERE / "gen_removed_flags.py"), "--check"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
-
 def source_files(root=ROOT):
     for folder, exts in SCAN_DIRS:
         base = root / folder
@@ -68,7 +64,6 @@ def source_files(root=ROOT):
                     and p.name != "test_removed_flags.py" and "build" not in p.relative_to(root).parts[0]:
                 yield p
 
-
 def scan(root, spellings):
     """Every "<spelling> in <file>" where a removed spelling is a quoted string in the code under root."""
     quoted = {s: (f'"{s}"', f"'{s}'") for s in spellings}
@@ -78,20 +73,17 @@ def scan(root, spellings):
         cand = [s for s, qs in quoted.items() if any(q in text for q in qs)]
         if not cand:
             continue
-        # only a hit that survives removing the comments counts (C++ files; a script's comment is code to it)
-        # (strip_comments returns the code's lines; a list would make every `q in code` below an element test)
+
         code = "\n".join(strip_comments(text)) if p.suffix in (".hpp", ".cpp", ".h") else text
         for s in cand:
             if any(q in code for q in quoted[s]):
                 found.append(f"{s} in {p.relative_to(root).as_posix()}")
     return found
 
-
 class NotParsedAnyMore(unittest.TestCase):
     def test_b_no_removed_spelling_is_a_string_in_the_tree(self):
         found = scan(ROOT, [s for s, _, _, _ in rows()])
         self.assertEqual(found, [], "still parsed or passed: remove it from the text or from the code")
-
 
 class ScanControls(unittest.TestCase):
     """The scan above is only evidence while it can fail. These run it over a tree built here: a removed spelling that
@@ -121,9 +113,7 @@ class ScanControls(unittest.TestCase):
         d = self.tree({"dp/src/dp/a.hpp": 'if (!std::strcmp(argv[i], "--alive")) g_y = true;\n'})
         self.assertEqual(scan(d, ["--gone"]), [])
 
-
 FRAGMENT = re.compile(r'"\s*\n\s*"')
-
 
 class Refusal(unittest.TestCase):
     def test_c_wording_in_cli_hpp(self):
@@ -148,19 +138,18 @@ class Refusal(unittest.TestCase):
                 r = subprocess.run([exe, level, arg], capture_output=True, text=True, cwd=d)
                 want = MESSAGE.format(arg=arg, removed=removed, since=since)
                 self.assertEqual(r.returncode, 2, arg)
-                # stdout has the fpenv line first (cliMain prints it before anything else); the refusal is its last line
+
                 self.assertEqual(r.stdout.splitlines()[-1], want, arg)
                 self.assertEqual(r.stderr, want + "\n", arg)
 
     @unittest.skipUnless(os.environ.get("LEVELDP_EXE") and Path(os.environ.get("LEVELDP_EXE", "")).is_file(),
                          "set LEVELDP_EXE to run the refusal")
     def test_c_a_live_spelling_is_not_refused(self):
-        # a spelling that is not in the text is not refused by name (it fails later, on the missing level)
+
         exe = os.environ["LEVELDP_EXE"]
         with tempfile.TemporaryDirectory() as d:
             r = subprocess.run([exe, str(Path(d) / "no_such_level.txt"), "--cap", "10"], capture_output=True, text=True, cwd=d)
             self.assertNotIn("was removed in", r.stdout + r.stderr)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -135,51 +135,18 @@ import re
 import sys
 from pathlib import Path
 
-# ---------------------------------------------------------------------------
-# Scopes: a source root, and the reset entry point that governs it.
-# ---------------------------------------------------------------------------
 SCOPES = [
-    # dp/ globals are per-solve state; cliMain calls resetInvocationState
-    # first. Classified one by one in ALLOWLIST_DATA -- this is the scope the
-    # audit of 2026-09-04 covered.
+
     ("dp", "dp/src/dp", ["resetInvocationState"], "allowlist"),
-    # src/ globals are per-session state; PlayLayer::onQuit calls
-    # resetSessionState (and hooks_playlayer.cpp then does `g_cfg = Config{}`).
-    #
-    # NOT individually classified, and deliberately so. The mod's state has
-    # several lifetimes -- per session, per attempt, per solve, per process --
-    # with reset points to match (anchors::reset, dpsolve's own, itermap::clear
-    # ...), so "not cleared by resetSessionState" is not by itself a defect the
-    # way it is in dp/. Classifying 300-odd of them by guesswork would produce
-    # a table that reads as evidence and is not. So this scope runs as a
-    # RATCHET instead: the names below were the uncleared set on 2026-09-04,
-    # and the audit fails on any name that is not one of them. That still
-    # catches the thing this script is for -- a NEW global landing without a
-    # reset -- without asserting anything about the 300 that were already
-    # there. Retiring a name from the ratchet into a real classification is
-    # the way this shrinks.
-    #
-    # The names that landed after the baseline are classified one by one in
-    # MOD_ALLOWLIST_DATA, each with the reset that governs it, and an A there
-    # is a finding as it is in dp/.
+
     ("mod", "src", ["resetSessionState", "dpsolve::start"], "ratchet"),
 ]
 SUFFIXES = {".hpp", ".cpp", ".h", ".inc", ".cc"}
 
-# Globals reset by a whole-struct assignment rather than by name. Empty today;
-# if a global is ever folded into an aggregate that is reset as a unit, name it
-# here with the statement that does it, or the audit will call it a leak.
 MEMBERWISE: dict[str, str] = {}
 
-# `g_`-prefixed names that are NOT namespace-scope globals -- locals, struct
-# members, or names that live outside the two scanned roots. Anything else the
-# self-check cannot resolve is a scanner defect, not an entry for this set.
 NOT_GLOBALS: set[str] = set()
 
-
-# ---------------------------------------------------------------------------
-# Lexing helpers
-# ---------------------------------------------------------------------------
 def strip_comments(text: str) -> str:
     """Blank out comments and string/char literals, preserving newlines so that
     line numbers computed from offsets stay correct."""
@@ -209,7 +176,6 @@ def strip_comments(text: str) -> str:
             i += 1
     return "".join(out)
 
-
 def strip_directives(text: str) -> str:
     """Blank preprocessor lines (with their backslash continuations).
 
@@ -231,7 +197,6 @@ def strip_directives(text: str) -> str:
             out.append(ln)
     return "\n".join(out)
 
-
 def split_top(s: str, seps: str) -> list[str]:
     """Split on `seps` that are not nested in (), [], {} or <>."""
     parts, depth, ang, cur = [], 0, 0, []
@@ -252,7 +217,6 @@ def split_top(s: str, seps: str) -> list[str]:
     parts.append("".join(cur))
     return parts
 
-
 NAME = r"g_[A-Za-z]\w*"
 DECL_HEAD = re.compile(
     r"^\s*(?:inline\s+|static\s+|thread_local\s+|constexpr\s+|const\s+|extern\s+)*"
@@ -260,7 +224,6 @@ DECL_HEAD = re.compile(
 SKIP_KW = re.compile(
     r"^\s*(?:using|namespace|struct|class|enum|template|typedef|friend|return|"
     r"if|for|while|else|case|do|switch|#)\b")
-
 
 def scan_globals(root: Path, base: Path) -> dict:
     """qualified name -> dict(name, file, line, ns, type, init, qual).
@@ -277,10 +240,7 @@ def scan_globals(root: Path, base: Path) -> dict:
         text = strip_directives(strip_comments(raw))
         rel = str(path.relative_to(base)).replace("\\", "/")
 
-        # Walk braces, remembering which ones opened a namespace. A statement is
-        # at namespace scope only while no ordinary brace (function, struct,
-        # initialiser) is open -- that is what keeps locals out of the table.
-        stack = []          # list of ("ns"|"other"|"init", name)
+        stack = []
         stmt_start = 0
         i, n = 0, len(text)
         while i < n:
@@ -289,12 +249,7 @@ def scan_globals(root: Path, base: Path) -> dict:
                 head = text[stmt_start:i]
                 m = re.search(r"\bnamespace\s+([\w:]+)?\s*$", head)
                 if stack and stack[-1][0] == "init":
-                    # Inside an aggregate initialiser every nested brace is
-                    # part of it. Without this, the "bare block" rule (a `{`
-                    # right after another `{`) claimed the inner braces of
-                    # `inline Bucketed g_solidIdx{{}, 0, false};` and of
-                    # hookdepth's `g_slots[] = { {...}, {...} }`, restarting
-                    # the statement mid-initialiser and losing all three.
+
                     stack.append(("init", None))
                 elif m:
                     stack.append(("ns", m.group(1) or ""))
@@ -303,13 +258,7 @@ def scan_globals(root: Path, base: Path) -> dict:
                     stack.append(("other", None))
                     stmt_start = i + 1
                 else:
-                    # An AGGREGATE INITIALISER, not a block: `inline int
-                    # g_refKidFate[2] = {-1, -1};`. Treating it as a block
-                    # restarted the statement after the `}`, so the statement
-                    # tested at the `;` was empty and the declaration vanished
-                    # -- four globals (g_refKidFate, g_refKidWhy, g_refKidKey,
-                    # g_refKidState, refwatch.hpp:83-86) were missing from the
-                    # table with nothing to show for it. Leave stmt_start alone.
+
                     stack.append(("init", None))
             elif ch == "}":
                 top = stack.pop() if stack else ("other", None)
@@ -318,15 +267,11 @@ def scan_globals(root: Path, base: Path) -> dict:
             elif ch == ";":
                 if all(k == "ns" for k, _ in stack):
                     _decl(text, stmt_start, i, stack, rel, found)
-                # ...but a `;` INSIDE an initialiser is the initialiser's own: a global built by a
-                # lambda (`inline std::array<int, kTouchBits> g_touchFireT = [] { ...; return a;
-                # }();`, dynamics.hpp) restarted the statement mid-body, and the `;` that ends the
-                # declaration then saw only `}()`. Three of dp's globals vanished that way.
+
                 if not any(k == "init" for k, _ in stack):
                     stmt_start = i + 1
             i += 1
     return found
-
 
 BLOCK_HEAD = re.compile(
     r"(?:\bnamespace\b[\w:\s]*"
@@ -337,39 +282,25 @@ BLOCK_HEAD = re.compile(
     r"|extern\s+\"C\""
     r"|^\s*|[{};])\s*$")
 
-
 def _is_block(head: str) -> bool:
     """Does this `{` open a block, or an initialiser? Only blocks restart the
     statement."""
     return bool(BLOCK_HEAD.search(head))
 
-
 def _decl(text, a, b, stack, rel, found):
     stmt = text[a:b]
     if "g_" not in stmt or SKIP_KW.search(stmt) or not DECL_HEAD.match(stmt):
         return
-    # A declaration's declarators are the comma-separated segments after the
-    # type; in each, the first g_ name BEFORE any `=` is the thing declared
-    # (`inline bool& g_active = g_secSearching;` declares g_active, not the
-    # initialiser it aliases; `inline size_t g_rotSeen = 0, g_rotRouted = 0;`
-    # declares both -- that multi-declarator form holds 26 of this tree's
-    # globals and a one-name-per-line regex misses every one).
+
     ns = "::".join(x for k, x in stack if k == "ns" and x)
     ty0 = None
     off = 0
     for seg in split_top(stmt, ","):
         lhs = split_top(seg, "=")[0]
-        # ...optionally followed by a braced initialiser with no `=` at all:
-        # `inline State g_refKidState[2]{};` and the three `std::array` queues
-        # in frames.hpp are declared that way.
-        # ...and the brace match is greedy, because these initialisers nest:
-        # `inline Bucketed g_hazardIdx{{}, 2, false};` (clearance.hpp).
-        # ...with any number of extents: `inline long long g_frameRevCall[4][2] = {...}` (bands.hpp).
+
         m = re.search(r"\b(" + NAME + r")\s*(?:\[[^\]]*\]\s*)*(?:\{.*\})?\s*$",
                       lhs, re.S)
-        # ...or a FUNCTION POINTER, whose name sits inside its declarator:
-        # `inline bool (*g_cpAhead)(long long now, long long target) = nullptr;` (itermap.hpp).
-        # Five hooks the mod installs at start-up were outside the audit in that form.
+
         fptr = None if m else re.search(r"\(\s*\*\s*(" + NAME + r")\s*\)\s*\(.*\)\s*$",
                                         lhs, re.S)
         if fptr:
@@ -381,54 +312,36 @@ def _decl(text, a, b, stack, rel, found):
                 ty = " ".join((lhs[:m.start(1)] + lhs[m.end(1):]).split())
             ty = re.sub(r"^(?:inline|static|constexpr|extern)\s+", "",
                         ty).strip()
-            # Only the FIRST declarator carries the type; later ones in
-            # `inline size_t g_rotSeen = 0, g_rotRouted = 0;` inherit it.
+
             if ty0 is None:
                 ty0 = ty
             elif not ty:
                 ty = ty0
             qual = f"{ns}::{name}" if ns else name
-            if qual not in found:         # first declaration wins
+            if qual not in found:
                 init = seg[len(lhs) + 1:].strip() if "=" in seg else ""
-                # line number from the NAME's absolute offset, not the
-                # statement's: `a` sits just past the previous `;`, i.e. on the
-                # previous line, which reported every global one line early.
+
                 pos = a + off + m.start(1)
                 found[qual] = dict(
                     name=name, file=rel, line=text.count("\n", 0, pos) + 1, ns=ns,
                     type=ty or ty0 or "?", init=" ".join(init.split())[:60],
                     qual=qual)
-        off += len(seg) + 1               # +1 for the comma split_top removed
+        off += len(seg) + 1
 
-
-# ---------------------------------------------------------------------------
-# Reset coverage: transitive closure from the entry points
-# ---------------------------------------------------------------------------
 FUNC = re.compile(r"\binline\s+(?:void|bool|int)\s+(\w+)\s*\([^;{]*\)\s*\{")
 
-# What a write looks like, anchored at the token (the match starts at its
-# qualifier): `_writes` tests these just after it, and a prefix `++`/`--` or a
-# range-for colon just before it. Anchored, one statement's write to a name
-# cannot make another occurrence of it on the same line read as written.
 _W_AFTER = [
-    # plain / subscripted assignment, but never `==`; and the compound forms.
-    # Any number of subscripts: `g_frameRevCall[i][j] = g_frameRevHit[i][j] = 0;` (reset.hpp).
+
     re.compile(r"\s*(?:\[[^\]]*\]\s*)*(?:[-+*/|&^%]|<<|>>)?=(?!=)"),
-    # `g_rotSeen++`. `++g_rotSeen` and `++g_fireBNoTick` were once reported as
-    # reads, which made two accumulating counters look like constants; the
-    # prefix form is tested before the token, and with the qualifier inside
-    # the match `++suite::g_at` is seen too, which a bare-name pattern was not.
+
     re.compile(r"\s*(?:\+\+|--)"),
-    # the container idioms reset.hpp uses
+
     re.compile(r"\s*\.\s*(?:clear|reset|fill|assign|close|erase|resize|swap|"
                r"pop_back)\s*\("),
-    # an atomic's writes, element by element too: reset.hpp clears g_formulaRecHit with
-    # `.store(0)` and g_keyCount / g_countSaid with `g_keyCount[b].store(0)` in a loop, and all four
-    # were reported as "named in a reset body but never mutated there".
+
     re.compile(r"\s*(?:\[[^\]]*\])?\s*\.\s*(?:store|exchange|fetch_add|"
                r"fetch_sub|fetch_or|fetch_and)\s*\("),
 ]
-
 
 def namespace_spans(text: str) -> list:
     """(open, close, name) for every `namespace X {` in `text`, brace-matched.
@@ -453,22 +366,8 @@ def namespace_spans(text: str) -> list:
         spans.append((nm.start(), i, nm.group(1)))
     return spans
 
-
-# ---------------------------------------------------------------------------
-# Which global a token names
-# ---------------------------------------------------------------------------
-# A token is an optional qualifier and a g_ name: `g_x`, `secsolve::g_x`,
-# `::p1::g_x`. It names a global the way C++ lookup would find it from where it
-# stands: the qualifier relative to each enclosing namespace, innermost first;
-# then through the using-directives in force there (`using namespace secsolve;`
-# opens runSectionVerify, `using namespace p1;` most .cpp files); and only then,
-# as a last resort, any global whose qualified name ends in what was written.
-# Several answers at that last step is AMBIGUOUS, and an ambiguous token covers
-# nothing: matching on the bare name is what let a reset of itermap::g_killY
-# stand for solver::g_killY.
 QTOK = re.compile(r"(?<![\w:])((?:::\s*)?(?:\w+\s*::\s*)*)(" + NAME + r")\b")
 USING = re.compile(r"\busing\s+namespace\s+((?:::)?[\w:]+)\s*;")
-
 
 class FileCtx:
     """One file's namespaces and using-directives, by offset."""
@@ -485,8 +384,8 @@ class FileCtx:
         pairs.sort()
         self.usings = []
         for m in USING.finditer(text):
-            end = len(text)            # file scope: to the end of the file
-            for o, c in pairs:         # ...else the innermost block holding it
+            end = len(text)
+            for o, c in pairs:
                 if o < m.start() < c:
                     end = c
                 elif o > m.start():
@@ -501,15 +400,12 @@ class FileCtx:
         """Innermost first: a later directive is in a narrower block, or the same."""
         return [u for a, e, u in reversed(self.usings) if a <= pos < e]
 
-
 def _prefixes(ns: str) -> list:
     parts = [p for p in ns.split("::") if p]
     return ["::".join(parts[:k]) for k in range(len(parts), -1, -1)]
 
-
 def _join(*xs) -> str:
     return "::".join(x for x in xs if x)
-
 
 class Resolver:
     """Token -> the qualified globals it can mean, over every scanned global."""
@@ -540,7 +436,6 @@ class Resolver:
         return sorted(x for x in self.by_name.get(name, ())
                       if x == tail or x.endswith("::" + tail))
 
-
 def _writes(text: str, start: int, end: int) -> bool:
     after = text[end:end + 200]
     if any(p.match(after) for p in _W_AFTER):
@@ -548,10 +443,9 @@ def _writes(text: str, start: int, end: int) -> bool:
     before = text[max(0, start - 16):start]
     if re.search(r"(?:\+\+|--)\s*$", before):
         return True
-    # a range-for subject: `for (auto& f : g_frameLv) f.reset();`
+
     return bool(re.search(r":\s*$", before) and not before.endswith("::")
                 and re.match(r"\s*\)", after))
-
 
 def tokens_in(ctx: FileCtx, lo: int, hi: int, resolver: "Resolver"):
     """(qualified candidates, is a write, offset, bare name) for every g_ token
@@ -561,7 +455,6 @@ def tokens_in(ctx: FileCtx, lo: int, hi: int, resolver: "Resolver"):
         us = ctx.usings_at(m.start())
         yield (resolver.resolve(m.group(1), m.group(2), ns, us),
                _writes(ctx.text, m.start(), m.end()), m.start(), m.group(2))
-
 
 def collect_bodies(root: Path) -> dict:
     """(namespace, funcname) -> (FileCtx, body start, body end), comments
@@ -575,7 +468,7 @@ def collect_bodies(root: Path) -> dict:
         ctx = FileCtx(text)
         spans = ctx.spans
         for m in FUNC.finditer(text):
-            # brace-match the body
+
             i, depth = m.end() - 1, 0
             while i < len(text):
                 if text[i] == "{":
@@ -587,13 +480,12 @@ def collect_bodies(root: Path) -> dict:
                 i += 1
             body = (ctx, m.end(), i)
             ns, nsOpen = "", -1
-            for o, c, name in spans:      # the innermost namespace containing it
+            for o, c, name in spans:
                 if o < m.start() < c and o > nsOpen:
                     ns, nsOpen = name, o
             bodies.setdefault((ns, m.group(1)), body)
             bodies.setdefault(("", m.group(1)), body)
     return bodies
-
 
 def entry_key(e: str) -> tuple:
     """An entry point, optionally namespace-qualified as `ns::name`.
@@ -609,7 +501,6 @@ def entry_key(e: str) -> tuple:
     """
     ns, sep, name = e.rpartition("::")
     return (ns, name) if sep else ("", name)
-
 
 def reset_set(bodies: dict, entries: list, quals: set, resolver: "Resolver"):
     """Qualified globals mutated by the entry points or anything they call.
@@ -630,9 +521,7 @@ def reset_set(bodies: dict, entries: list, quals: set, resolver: "Resolver"):
         if got is None:
             continue
         ctx, lo, hi = got
-        # Tokens, not a search per name: a substring test made g_at "touched"
-        # by every `g_attempt`, g_fix by `g_fixups`, g_total by
-        # `g_totalAttempts` -- ten phantom entries in the report.
+
         for cands, wr, _, name in tokens_in(ctx, lo, hi, resolver):
             hit = [c for c in cands if c in quals]
             if len(cands) > 1:
@@ -647,7 +536,6 @@ def reset_set(bodies: dict, entries: list, quals: set, resolver: "Resolver"):
         for cm in re.finditer(r"(?:(\w+)\s*::\s*)?(\w+)\s*\(", body):
             queue.append((cm.group(1) or "", cm.group(2)))
     return mutated, touched - mutated, ambiguous
-
 
 def find_uses(base: Path, names: set, resolver: "Resolver") -> dict:
     """name -> [(file:line, statement, mutating?)] for every occurrence outside
@@ -676,10 +564,7 @@ def find_uses(base: Path, names: set, resolver: "Resolver") -> dict:
         if not path.is_file() or path.suffix not in SUFFIXES:
             continue
         rel_parts = path.relative_to(base).parts
-        # RELATIVE parts, not path.parts: the audit is normally run from a git
-        # worktree under `.claude/worktrees/...`, so testing the absolute path
-        # skipped every file in the tree and the whole report came back
-        # "used nowhere at all" -- the silent-empty-match failure exactly.
+
         if rel_parts and rel_parts[0] in (".claude", ".git", "build",
                                           "build-dp", "data"):
             continue
@@ -696,7 +581,7 @@ def find_uses(base: Path, names: set, resolver: "Resolver") -> dict:
                 continue
             ln = text.count("\n", 0, pos) + 1
             line = lines[ln - 1].strip() if ln <= len(lines) else ""
-            # its own declaration is not a use
+
             if re.match(r"^\s*(?:inline|static|thread_local|constexpr|"
                         r"extern)\b", line) and re.search(
                             r"\b" + name + r"\b\s*(?:\[[^\]]*\])?\s*(?:=|,|;)",
@@ -706,35 +591,8 @@ def find_uses(base: Path, names: set, resolver: "Resolver") -> dict:
                 out[c].append((f"{rel}:{ln}", line[:110], wr))
     return out
 
-
-# ---------------------------------------------------------------------------
-# ALLOWLIST -- a human's verdict on every global the reset does not clear.
-#
-# Buckets:
-#   B  configuration set from argv (or a config file) on EVERY invocation,
-#      unconditionally, so a stale value cannot survive. The reason string
-#      names the assignment site that proves it. A value assigned only when a
-#      flag is PRESENT is not B -- it is A.
-#   C  genuinely constant at runtime: never written after initialisation, or
-#      written only by build/debug scaffolding that no run reaches.
-#   S  session/process-lifetime state by design: it is deliberately not
-#      per-level, and the reset would be the bug. Reason says whose lifetime.
-#
-# Anything not listed here is reported as UNACCOUNTED and fails the run. That
-# is the point: a new global must be classified by a person.
-#
-# The mod's table (MOD_ALLOWLIST_DATA) uses the same letters for the same
-# claims, B widened to the mod's lifetimes (the reset that starts the global's
-# own lifetime, or the marker its every reader tests first), and one more:
-#   K  a cfg key: written ONLY by the autorun.cfg parsers (loadConfig and the
-#      parsers it calls), which a suite runs again on the same file before
-#      every level. The file does not change within a process, so neither does
-#      the value. Not safe the day something rewrites autorun.cfg between two
-#      levels of one game, which is the case K would then have to be split by.
-# ---------------------------------------------------------------------------
 ALLOW: dict[str, tuple] = {}
 MOD_ALLOW: dict[str, tuple] = {}
-
 
 def load_allowlist():
     """Populated from ALLOWLIST_DATA and MOD_ALLOWLIST_DATA below; kept as data
@@ -746,7 +604,6 @@ def load_allowlist():
                 continue
             bucket, name, reason = line.split(None, 2)
             table[name] = (bucket, reason)
-
 
 ALLOWLIST_DATA = """
 # bucket  name  reason
@@ -1127,18 +984,8 @@ C g_every                a reference to itermap::g_seekCpEvery (a cfg key)
 C clearance::g_mode      never written: declared 1 (clearance.hpp:28), read only
 """
 
-# Buckets that mean "accounted for and safe". Everything else in the allowlist
-# is a finding that stays on the report and keeps the exit status non-zero.
 SAFE_BUCKETS = {"B", "C", "S", "K"}
 
-# ---------------------------------------------------------------------------
-# RATCHET -- src/ globals not cleared by resetSessionState as of 2026-09-04.
-#
-# This is a BASELINE, not a verdict: no claim is made that any name here is
-# safe. It exists so that a global landing tomorrow fails the audit even
-# though the 300 already here have not been classified. Shrink it by moving
-# names into a real classification, never by adding to it without a reason.
-# ---------------------------------------------------------------------------
 RATCHET = """
   g_accel g_advance g_all g_anchor
   g_anchorT g_anchorX g_at
@@ -1224,26 +1071,7 @@ RATCHET = """
   g_cpAhead g_cpLine g_onActive g_testGap
   g_snapExtras
 """
-# g_snapExtras (src/mod/hooks_gamelayer.cpp) was added 2026-10-09 with MOD_ALLOWLIST_DATA: it is
-# index-parallel to g_snaps, a ratchet entry, filled beside it (:926) and read only through a
-# g_snaps index (:1307-1309), so it has g_snaps's lifetime and is decided with it.
-# The g_cpAhead line above was added 2026-10-09 when the scanner learned to read a function pointer's
-# declarator (`inline bool (*g_cpAhead)(...) = nullptr;`): the four were not new, only newly
-# visible. All four are hooks the mod installs once and never per session -- itermap::g_cpAhead and
-# g_cpLine and secsolve::g_onActive at start-up (hooks_gamelayer.cpp:347-349), phase::g_testGap
-# only by tools/phase_fixture.cpp (101/104). The fifth one the fix uncovered, g_cpFlightSummary, is
-# set by dpsolve::start().
-# The last two lines above were added 2026-09-29 with a reason, as the header asks: process lifetime
-# by design, around the second copy of the core. g_beside (src/mod/dp_bridge.cpp) is the plain
-# search beside a ladder, every field refilled by its start(); g_besideKills is summed into
-# envKillsTotal(), which callers difference across a span; g_checkM, g_checkLast, g_checked and
-# g_differed are the dpplainbeside=2 instrument's line (taken after every call) and running
-# counts; dp2out::g_m and g_held (dp_bridge2.cpp) hold the second copy's stdout until the search
-# it came from is taken or dropped. g_plainBesideMode (src/mod/repair.hpp) is set by
-# dpsolve::start() on every session from cfg dpplainbeside or the settings menu.
 
-
-# ---------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", default=None,
@@ -1261,13 +1089,6 @@ def main():
     seen_names = set()
     ratchet = {n for n in RATCHET.split() if not n.startswith("#")}
 
-    # ---- self-check ------------------------------------------------------
-    # Every `g_` token in the tree must resolve to a declaration the scanner
-    # found, or be listed in NOT_GLOBALS as something else (a local, a struct
-    # member, a macro parameter). A declaration form the scanner cannot parse
-    # otherwise disappears in silence -- which is how the four g_refKid*
-    # arrays sat outside the audit -- and "0 problems" from an instrument that
-    # matched nothing is the failure mode this whole file exists to avoid.
     declared, tokens = set(), set()
     scanned = {}
     for _, sub, _, _ in SCOPES:
@@ -1291,11 +1112,6 @@ def main():
             print(f"      {u}")
         print()
 
-    # One resolver over every scanned global, so a token in one root that names
-    # a global of the other (dp::g_levelCsv, written by the mod) finds it, and a
-    # mod global is never taken for a dp one of the same name. The file-scope
-    # using-directives of the tree (`using namespace p1;`) apply everywhere, as
-    # they do in a translation unit of chained headers.
     every = {q for d in scanned.values() for q in d}
     file_usings = set()
     for _, sub, _, _ in SCOPES:
@@ -1312,10 +1128,7 @@ def main():
             rc = 1
             continue
         g = scanned[sub]
-        # The bare name a table line uses means the FIRST declaration of it in
-        # file order -- the one the bare-name scanner kept, and so the one every
-        # line written before qualified names meant. Any other global of that
-        # name needs its own line, under its qualified name.
+
         first = {}
         for q, i in g.items():
             first.setdefault(i["name"], q)
@@ -1344,8 +1157,6 @@ def main():
                         print(f"    {'W' if mut else 'r'} {where}  {line}")
             continue
 
-        # The one bucket that is a proof rather than a judgement: the name
-        # occurs nowhere outside its own declaration, so nothing writes it.
         const = {n for n in missing if not uses[n]}
 
         print(f"== {scope}: {len(g)} globals under {sub}/, "
@@ -1374,7 +1185,7 @@ def main():
             known.update(MOD_ALLOW)
         verdict = {q: known[k] for q in missing if (k := key(q, known))}
         unaccounted = [n for n in missing if n not in verdict and n not in const]
-        # A ratchet entry is no verdict, so it is neither safe nor a finding.
+
         findings = [n for n in missing if n in verdict
                     and verdict[n][0] not in SAFE_BUCKETS
                     and verdict[n][0] != "ratchet"]
@@ -1415,9 +1226,6 @@ def main():
                       f"({i['type']} = {i['init'] or '{}'})")
             print()
 
-    # A name in the allowlist or the ratchet that no longer exists means the
-    # table has drifted from the code -- and a drifted table is one that has
-    # stopped being read, so it fails too rather than rotting quietly.
     stale = sorted((set(ALLOW) | set(MOD_ALLOW) | ratchet) - seen_names)
     if stale:
         rc = 1
@@ -1427,7 +1235,6 @@ def main():
 
     print("OK" if rc == 0 else "FAIL")
     return rc
-
 
 if __name__ == "__main__":
     sys.exit(main())

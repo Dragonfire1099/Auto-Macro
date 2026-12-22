@@ -33,9 +33,7 @@ if (GDSOLVER_BUILD_MOD)
     list(REMOVE_ITEM SOURCES ${GDSOLVER_ROOT}/src/mod/dp_bridge2.cpp)
     add_library(${PROJECT_NAME} SHARED ${SOURCES})
     target_include_directories(${PROJECT_NAME} PRIVATE ${GDSOLVER_ROOT}/src)
-    # Geode's hook classes are discovered from their generated modify records. Keep
-    # those records in the DLL even when the corresponding code has no ordinary call
-    # site (the level-selection and menu hooks are intentionally event driven).
+
     if (MSVC)
         target_link_options(${PROJECT_NAME} PRIVATE "/OPT:NOREF")
     endif()

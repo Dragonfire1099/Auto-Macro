@@ -1,5 +1,4 @@
-// Fixture for dp/src/dp/trigtouch.hpp: a touch trigger is called on the rising edge of the overlap, not on every pass it is overlapped.
-//   cl /nologo /std:c++17 /EHsc /I dp\src tools\touch_decider_test.cpp /Fe:touch_decider_test.exe && touch_decider_test.exe
+
 #include <cstdio>
 #include "dp/trigtouch.hpp"
 
@@ -10,19 +9,19 @@ int main() {
     auto fired = [](std::initializer_list<std::pair<int, int>> l) { return std::vector<std::pair<int, int>>(l); };
     TouchDecider d;
     d.touchUids = {10, 11};
-    // pass 1: uid 10 (a Move, type 0x14) and 11 (type 0x2d) newly overlapped, uid 12 is not a touch trigger, uid 13 is a solid (type 1)
+
     auto c = d.step(fired({{0x14 + 1000, 10}, {0x2d + 1000, 11}, {0x14, 12}, {1, 13}}));
     expect(c.size() == 2 && c[0] == 10 && c[1] == 11, "newly overlapped touch triggers are called, in the pass's order; others are not");
-    // pass 2: still overlapped, nothing new
+
     c = d.step(fired({{0x14, 10}, {0x2d, 11}}));
     expect(c.empty(), "still overlapped: no second call");
-    // pass 3: 10 left, 11 stays
+
     c = d.step(fired({{0x2d, 11}}));
     expect(c.empty(), "one leaves, the other stays: nothing");
-    // pass 4: 10 comes back
+
     c = d.step(fired({{0x14, 10}, {0x2d, 11}}));
     expect(c.size() == 1 && c[0] == 10, "re-entering is a new touch");
-    // once only (not Multi Activate): 10 may not be called twice in an attempt
+
     TouchDecider o; o.touchUids = {10}; o.onceOnly = true;
     o.step(fired({{0x14, 10}})); o.step(fired({})); c = o.step(fired({{0x14, 10}}));
     expect(c.empty(), "onceOnly: a second touch is not called");
@@ -30,7 +29,7 @@ int main() {
     expect(c.size() == 1, "onceOnly + Multi Activate: called again");
     o.startAttempt(); c = o.step(fired({{0x14, 10}}));
     expect(c.size() == 1, "a new attempt starts again");
-    // the Tap (1595), the sequence the game logged for a custom level uid 7545 (target 62, hold mode, toggle mode 2): togl at 3767:on 3839:off 3873:on 3891:off 3893:on, then the Stop at 3917 ends it
+
     using dp::gdtouch::TapDecider;
     using dp::gdtouch::TapEvent;
     TapDecider t; t.taps[7545] = {62, 1, 2};

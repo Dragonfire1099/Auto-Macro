@@ -1,9 +1,4 @@
-// Scores dp/src/dp/trigtouch.hpp's TapDecider (the Touch trigger, id 1595, decided from the button edges) against the game's own group toggles.
-//   cl /nologo /std:c++17 /EHsc /I dp\src tools\tap_score.cpp /Fe:tap_score.exe
-//   tap_score <dir> <lid> <plan.txt> [events_out.txt]
-// <dir> holds <lid>_result.txt (cfg hitboxtrace=1: `togl:` lines, trig = the Tap's uid), <lid>_triggers.txt, <lid>_objgroups.txt, <lid>_trigfire.csv (cfg trigfire=1).
-// The truth is the game's, the inputs are the plan's button edges and the crossing / Stop ticks of trigfire.csv; the decider supplies the rest. With events_out, every event is written as
-// `tick,group,on` -- the form trigshadow's setGroupToggleEvents is given (gd-04): tick = the game tick of the button call (the `togl:` line's t), applied by it at the head of step tick + 1.
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -28,7 +23,7 @@ int main(int argc, char** argv) {
     if (argc < 4) { std::fprintf(stderr, "tap_score <dir> <lid> <plan.txt> [events_out.txt]\n"); return 2; }
     const std::string dir = argv[1], lid = argv[2], planPath = argv[3];
     const std::string base = dir + "\\" + lid + "_";
-    // plan edges
+
     std::vector<std::pair<long long, int>> plan;
     {
         std::ifstream f(planPath); std::string l;
@@ -37,7 +32,7 @@ int main(int argc, char** argv) {
     std::sort(plan.begin(), plan.end());
     std::vector<std::pair<long long, int>> edges; int held = 0;
     for (auto& p : plan) if (p.second != held) { edges.push_back({p.first, p.second ? 1 : 2}); held = p.second; }
-    // triggers.txt
+
     std::map<int, std::map<std::string, std::string>> trig;
     {
         std::ifstream f(base + "triggers.txt"); std::string l; std::getline(f, l);
@@ -58,7 +53,7 @@ int main(int argc, char** argv) {
             std::string g; while (is >> g) og[std::atoi(a.c_str())].insert(g);
         }
     }
-    // trigfire.csv: attempt,tick,uid,id,px,spawnTriggered,via
+
     struct Fire { int att; long long tick; int uid, id; };
     std::vector<Fire> fires; int maxAtt = 0;
     {
@@ -69,7 +64,7 @@ int main(int argc, char** argv) {
             maxAtt = std::max(maxAtt, fires.back().att);
         }
     }
-    // the truth, and the cut-off: the log keeps 2,000 `togl:` lines, and nothing after the level's completion counts
+
     std::map<int, std::set<std::tuple<long long, int, int>>> truth; int ntogl = 0; long long lastT = 0, completeT = -1;
     {
         std::ifstream f(base + "result.txt"); std::string l;

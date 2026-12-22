@@ -5,7 +5,6 @@ using namespace geode::prelude;
 
 #include <Geode/modify/MenuLayer.hpp>
 
-// Confirm that the mod binary loaded and its MenuLayer hook is running.
 class $modify(GDSolverMenuLayer, MenuLayer) {
     GDSOLVER_HOOK_GUARD()
     bool init() {

@@ -1,15 +1,5 @@
 #pragma once
-// The mod's own notification toast, for builds on GD 2.209 (see ui_popup.hpp for the general reason).
-//
-// geode::Notification cannot be used there: Notification::create builds a NineSlice and adds
-// children through CCNode virtual calls compiled at 2.2081's slot numbers. Run on 2.209 the first
-// notification throws a C++ exception from inside libcocos2d (CCSpriteBatchNode::addChild, reached
-// through NineSlice::setColor from Notification::init), on every frame the mod tries to raise one.
-// Geode.dll's own queue is not reproduced: the mod keeps one notification of its own at a time
-// (notify.hpp), so this one shows at once and takes itself off the scene when its time is up.
-//
-// It offers the calls notify.hpp makes of geode::Notification -- create, show, hide, cancel,
-// isShowing, setTime -- and follows the same life: fade in 0.3 s, wait, fade out 0.5 s.
+
 #include <Geode/Geode.hpp>
 #include "mod/ui_popup.hpp"
 
@@ -43,9 +33,6 @@ public:
                                            CCCallFunc::create(this, callfunc_selector(Toast::finish)), nullptr));
     }
 
-    // A scene change takes a notification with it: the scene it was shown on is released and its children are cleaned up,
-    // which also stops the fade chain. Called once a frame (notify::watchdog): put it on the scene that is running now and,
-    // if its actions were stopped, start the wait-then-hide again.
     void keepOnScene() {
         if (!m_showing) return;
         auto* scene = cocos2d::CCDirector::sharedDirector()->getRunningScene();
@@ -57,7 +44,6 @@ public:
         if (this->numberOfRunningActions() == 0) this->setTime(std::max(.4f, m_time));
     }
 
-    // Fade out now, then leave the scene.
     void hide() {
         using namespace cocos2d;
         if (!m_showing) return;
@@ -65,7 +51,6 @@ public:
         this->runAction(CCSequence::create(CCFadeOut::create(.5f), CCCallFunc::create(this, callfunc_selector(Toast::finish)), nullptr));
     }
 
-    // Leave the scene at once.
     void cancel() {
         this->stopAllActions();
         this->finish();
@@ -73,7 +58,6 @@ public:
 
     bool isShowing() const { return m_showing; }
 
-    // The wait-then-hide chain again, with `seconds` left to wait (the notification is shown in full meanwhile).
     void setTime(float seconds) {
         using namespace cocos2d;
         m_time = seconds;
@@ -151,4 +135,4 @@ private:
 
 #endif
 
-}  // namespace gdsolver::ui
+}

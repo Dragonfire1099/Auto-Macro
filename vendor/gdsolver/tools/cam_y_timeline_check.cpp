@@ -1,6 +1,4 @@
-// cam_y_timeline_check <dump.csv> ...: the Y side of dp/src/dp/cam_model.hpp (zoom, offset Y, time warp, static camera on/off, top / bottom Camera Edge) stepped along the dump's own player x track (attempt 1),
-// against the game's values in the same rows (c1a8, c1b4, tw, c23c, edgeT, edgeB).  The level file is read from the autorun.cfg beside the dump (levelfile=).  A tick is "known" while no touch- / spawn-triggered
-// camera trigger can have fired yet (runMax < unknownMinX): only those are counted in the second figure, all ticks in the first.  Observation only: this reads the model, it changes nothing.
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -15,7 +13,7 @@ using namespace dp::gdcam;
 static std::vector<std::string> split(const std::string& s) { std::vector<std::string> o; std::string t; std::stringstream ss(s); while (std::getline(ss, t, ',')) o.push_back(t); return o; }
 int main(int argc, char** argv) {
     const char* fields[6] = {"zoom", "offY", "tw", "static", "edgeT", "edgeB"};
-    long long T[2][6] = {}, K[2][6] = {}, N[2] = {};   // [all, known][field]
+    long long T[2][6] = {}, K[2][6] = {}, N[2] = {};
     for (int a = 1; a < argc; ++a) {
         std::string path = argv[a]; std::string dir = path.substr(0, path.rfind('\\'));
         std::string lvl; { std::ifstream c(dir + "\\autorun.cfg"); std::string l; while (std::getline(c, l)) { while (!l.empty() && (l.back() == '\r')) l.pop_back(); if (l.rfind("levelfile=", 0) == 0) lvl = l.substr(10); } }
@@ -30,7 +28,7 @@ int main(int argc, char** argv) {
             while (!line.empty() && line.back() == '\r') line.pop_back();
             auto r = split(line); if (r.size() <= (size_t)col["attempt"] || r[col["attempt"]] != "1") continue;
             float zoom = 1.0f; CamYTick y;
-            if (first && std::getenv("PRESTEP")) { M.step(cs, 0.0, &zoom, &y); }   // the game's tick 0 (before the first dumped row) takes the triggers at x 0 and steps their tweens once
+            if (first && std::getenv("PRESTEP")) { M.step(cs, 0.0, &zoom, &y); }
             first = false;
             M.step(cs, num(r, "x"), &zoom, &y);
             const bool known = !(M.unknownMinX <= cs.runMax);

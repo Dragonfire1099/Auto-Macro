@@ -1,19 +1,5 @@
 #pragma once
-// --dumpstate / --start-state: a model state handed from one call to the next, whole.
-//
-// An anchor built from the game's recording carries what the dump has a column for (--start's
-// fields, --anchor-state's payload, the spent and touched lists, the rotation queue's seed). What it
-// cannot carry is the model's own history: the rings and pads a body has used, each touch box's fire
-// tick, the x-crossing and rotation triggers' fire state, the stick tie, the moving geometry's last
-// placement. A call that wants to go on from where the MODEL stood -- the loop re-anchoring on its own
-// replay instead of the game's -- needs all of it, and an anchor that restarts the model where it
-// stood must reproduce the uninterrupted replay to the bit from there on.
-//
-// The file is binary and private to one build: State is copied as it is (sizeof checked), its twelve
-// Obj pointers as (frame, list, index) with the object's uid beside it to check the decode, the
-// trigger fire state by index (uid checked), and the moving geometry of the state's frame as
-// Dynamics::saveCarry leaves it. Written by the --replay walk after the tick it names; read once,
-// after the call's own setup, in place of the anchor's seeding (cli.hpp).
+
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -23,15 +9,13 @@
 
 namespace dp {
 
-// --dumpstate <tick>:<path>: the --replay walk writes its state after that tick to the file.
 inline long long g_dumpStateT = -1;
 inline std::string g_dumpStatePath;
-// --start-state <path>: the call starts from the state in the file (its tick is the call's t0, which
-// --start must name too: the call's setup reads --start before this is applied).
+
 inline std::string g_startStatePath;
 
 struct StateFile {
-    static constexpr uint32_t kMagic = 0x54534447u;   // "GDST"
+    static constexpr uint32_t kMagic = 0x54534447u;
     static constexpr uint32_t kVersion = 2;
     int64_t t = -1;
     float dxF = 0.f;
@@ -46,34 +30,24 @@ struct StateFile {
     std::vector<double> carry;
     uint8_t preBtnSet = 0;
     double preBtnY = 0.0;
-    // each touch box's level-wide first entry (dynamics.hpp g_touchFireT): the touch parts' clocks read it
+
     std::vector<int32_t> touchFireT;
-    // ...and what the ORIGINAL call's anchor setup decided from the recording, which the placement keeps
-    // reading (dynamics.hpp): the boxes still sliding at that anchor (g_recPhase), the recorded entry and
-    // the recording's own bit per box, and the tick re-timing starts from. Set up again at the new --start
-    // they would describe that tick's recording instead of the walk the state came from.
+
     TouchMask recPhase{};
     std::vector<int32_t> touchRecEntry, recTouchBit;
     int64_t touchRetimeFrom = 0;
-    // the touch boxes' uids by bit: a call that windows its boxes from its own anchor (more boxes than
-    // kTouchBits) numbers them differently, and every per-bit field is moved to this call's numbering
+
     std::vector<int32_t> touchUids;
-    // The control-off windows the original call kept (t0:t1 flattened): --ctrltouch drops a window whose
-    // start x, projected from the call's own anchor, lies over a Touch box, so set up again from another
-    // tick the same --ctrlwin keeps another set (a custom level: the window 3,222:3,394 dropped from the
-    // anchor at 1,894 and kept from 2,538, and the press at 3,258 jumped in one and not the other).
+
     std::vector<int64_t> ctrlWin, ctrlWin2;
 };
 
-// The twelve Obj pointers of a State, in a fixed order.
 inline void stateObjSlots(State& s, const Obj** out[12]) {
     out[0] = &s.snapObj; out[1] = &s.usedOrb; out[2] = &s.snapObj2; out[3] = &s.usedOrb2;
     for (int k = 0; k < 4; ++k) out[4 + k] = &s.usedPad[k];
     for (int k = 0; k < 4; ++k) out[8 + k] = &s.usedPad2[k];
 }
 
-// (frame, list, index) of an object in one of the frame levels that exist, 0 for null; `ok` goes
-// false for a pointer into none of them.
 inline uint64_t stateEncodeObj(const Obj* p, int32_t& uid, bool& ok) {
     uid = -1;
     if (!p) return 0;
@@ -104,13 +78,12 @@ inline const Obj* stateDecodeObj(Level& L0, uint64_t c, int32_t uid, bool& ok) {
     if (k < 0 || k >= 8) { ok = false; return nullptr; }
     const std::vector<Obj>& v = *ls[k];
     if (i < v.size() && v[i].uid == uid) return &v[i];
-    for (const Obj& o : v)   // the lists moved under it: the uid decides
+    for (const Obj& o : v)
         if (o.uid == uid) return &o;
     ok = false;
     return nullptr;
 }
 
-// The state after tick t and the world it stands in.
 inline StateFile captureState(const State& s, long long t, float dxF, Level& L0, bool& ok) {
     StateFile f;
     f.t = t;
@@ -163,7 +136,7 @@ template <class T> inline bool getVec(std::FILE* in, std::vector<T>& v) {
     v.resize((size_t)n);
     return n == 0 || std::fread(v.data(), sizeof(T), (size_t)n, in) == (size_t)n;
 }
-}   // namespace statefile_io
+}
 
 inline bool writeStateFile(const std::string& path, const StateFile& f) {
     using namespace statefile_io;
@@ -192,7 +165,6 @@ inline bool writeStateFile(const std::string& path, const StateFile& f) {
     return good;
 }
 
-// `why` names the first thing that did not fit (empty when the file was read whole).
 inline bool readStateFile(const std::string& path, StateFile& f, std::string& why) {
     using namespace statefile_io;
     std::FILE* in = std::fopen(path.c_str(), "rb");
@@ -206,7 +178,7 @@ inline bool readStateFile(const std::string& path, StateFile& f, std::string& wh
     if (ok) {
         ok = get(in, f.t) && get(in, f.dxF)
              && std::fread(&f.s, sizeof(State), 1, in) == 1
-             && ((void)(f.s.slRef = 0), true)   // (--shadowstep's handle names a slot of the process that wrote the file: never taken)
+             && ((void)(f.s.slRef = 0), true)
              && std::fread(f.refs, sizeof f.refs, 1, in) == 1
              && std::fread(f.refUid, sizeof f.refUid, 1, in) == 1
              && getVec(in, f.autoUid) && getVec(in, f.autoFireT) && getVec(in, f.autoSpread)
@@ -224,8 +196,6 @@ inline bool readStateFile(const std::string& path, StateFile& f, std::string& wh
     return ok;
 }
 
-// The parts of an applied file that a search moves on: the moving geometry of the state's frame and
-// the pre-button record. A walk from the file's tick after the search puts them back first.
 inline void restoreStateWorld(const StateFile& f, Level& L0) {
     if (f.carryFrame >= 0) {
         Dynamics& D = frameLevel(L0, f.carryFrame).dyn;
@@ -238,10 +208,6 @@ inline void restoreStateWorld(const StateFile& f, Level& L0) {
     g_preBtnY = f.preBtnY;
 }
 
-// Put the file's state into the call: the start State (its pointers decoded into this call's
-// levels), the triggers' fire state, the moving geometry of its frame and the spider's pre-warp y.
-// False, with `why`, when the level does not match the file (another level, or another set of
-// triggers): nothing is half-applied then except the State itself, which the caller discards.
 inline bool applyStateFile(const StateFile& f, Level& L0, State& init, float& dxF, std::string& why) {
     if (f.autoUid.size() != g_autoTrig.size()) { why = "the x-crossing triggers differ in number"; return false; }
     for (size_t a = 0; a < g_autoTrig.size(); ++a)
@@ -253,7 +219,7 @@ inline bool applyStateFile(const StateFile& f, Level& L0, State& init, float& dx
     bool ok = true;
     for (int k = 0; k < 12; ++k) *slots[k] = stateDecodeObj(L0, f.refs[k], f.refUid[k], ok);
     if (!ok) { why = "an object the state names is not in this level"; return false; }
-    // The touch boxes by uid: file bit b -> this call's bit, -1 where this call did not load the box.
+
     std::vector<int> bitTo(f.touchUids.size(), -1);
     bool same = f.touchUids.size() == g_touch.size();
     {
@@ -280,7 +246,7 @@ inline bool applyStateFile(const StateFile& f, Level& L0, State& init, float& dx
         std::printf("startstate: the touch boxes are numbered differently here (%zu in the file, %zu loaded); "
                     "%d fired box(es) not loaded in this call\n", f.touchUids.size(), g_touch.size(), lost);
     }
-    // a per-box array of the file in this call's numbering (`blank` where nothing maps)
+
     auto moved = [&](const std::vector<int32_t>& v, int blank) {
         std::vector<int32_t> out((size_t)kTouchBits, blank);
         for (size_t b = 0; b < v.size() && b < bitTo.size(); ++b)
@@ -325,4 +291,4 @@ inline bool applyStateFile(const StateFile& f, Level& L0, State& init, float& dx
     return true;
 }
 
-}   // namespace dp
+}

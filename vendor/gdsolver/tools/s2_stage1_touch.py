@@ -37,9 +37,9 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE.parent / "py"))
-from quick_regress import start_fields  # noqa: E402
-from gdtas.solveutil import MODE_ID  # noqa: E402
-from gdtas.paths import LAB  # noqa: E402
+from quick_regress import start_fields
+from gdtas.solveutil import MODE_ID
+from gdtas.paths import LAB
 
 STATUS = Path(os.environ["S2_STATUS"]) if os.environ.get("S2_STATUS") else LAB / "notes" / "selfshadow-window-status-touch-1101.txt"
 CAP8 = LAB / "tmp" / "widecap_touch"
@@ -50,7 +50,6 @@ MODE_NAME = {v: k for k, v in MODE_ID.items()}
 MODE_NAME[0] = "cube"
 TOL = 0.01
 ANY = 0.001
-
 
 def windows():
     for ln in STATUS.read_text(encoding="utf-8").splitlines()[1:]:
@@ -64,7 +63,6 @@ def windows():
         yield {"name": name, "set": set_, "from": int(m.group(1)), "to": int(m.group(2)),
                "pass_range": set_ != "widecap4", "status1029": st.split(" (")[0].replace("status: ", "")}
 
-
 def read_dump(path: Path, attempt: str = "1") -> dict[int, dict]:
     rows = {}
     with path.open(newline="", encoding="utf-8", errors="replace") as f:
@@ -73,13 +71,11 @@ def read_dump(path: Path, attempt: str = "1") -> dict[int, dict]:
                 rows[int(r["tick"])] = r
     return rows
 
-
 def write_plan(win: Path, dst: Path) -> int:
     lines = [ln.strip() for ln in (win / "autorun.cfg").read_text(encoding="utf-8", errors="replace").splitlines()
              if ln.strip().startswith("input=")]
     dst.write_text("\n".join(lines) + "\n", encoding="ascii")
     return len(lines)
-
 
 def write_groups(win: Path, dst: Path, end_tick: int) -> dict:
     """wtrace(_last).csv -> leveldp --groups rows, exact. cx/cy as self_test places the rect: the node position
@@ -92,10 +88,10 @@ def write_groups(win: Path, dst: Path, end_tick: int) -> dict:
             except (KeyError, ValueError):
                 pass
     wsrc = win / "wtrace_last.csv" if (win / "wtrace_last.csv").exists() else win / "wtrace.csv"
-    if not wsrc.exists():   # nothing tracked moved in this capture: an empty recording, as the shadow has no movers
+    if not wsrc.exists():
         dst.write_text(f"tick,uid,cx,cy,w,h,on,rot\nend,{end_tick}\n", encoding="ascii")
         return {"src": None, "objects": 0, "rows": 0, "hold_rows": 0, "last_tick": -1}
-    # streamed (a capture's wtrace is up to 1 GB) and cut at end_tick: the recorder writes the rows in tick order
+
     r0: dict[int, tuple] = {}
     prev: dict[int, tuple] = {}
     n_rows = n_hold = 0
@@ -135,7 +131,6 @@ def write_groups(win: Path, dst: Path, end_tick: int) -> dict:
     n_obj = len(r0)
     return {"src": wsrc.name, "objects": n_obj, "rows": n_rows, "hold_rows": n_hold, "last_tick": last_tick}
 
-
 def fired_before(win: Path, key: str, t0: int, label: str = "map") -> list[int]:
     """The uids result.txt's `<key> <label>:` line (uid:tick, the mod's activation hooks) has before t0 -- `< t0`, as
     the loop's spentPadArg / spentOrbArg / portalPayload read the same ticks."""
@@ -155,7 +150,6 @@ def fired_before(win: Path, key: str, t0: int, label: str = "map") -> list[int]:
         except ValueError:
             pass
     return sorted(set(out))
-
 
 def write_shadow_seed(win: Path, F: int, dst: Path) -> bool:
     """--shadowseedfile for leveldp --shadowstep (dp/shadow_step.hpp): the btraw head row of step F (self_test's choice of head row), F's button-1 edges,
@@ -203,18 +197,15 @@ def write_shadow_seed(win: Path, F: int, dst: Path) -> bool:
     dst.write_text(txt, encoding="ascii")
     return True
 
-
 def gd_death(win: Path) -> int:
     m = re.search(r"^death: attempt=1 tick=(\d+)", (win / "result.txt").read_text(encoding="utf-8", errors="replace"), re.M)
     return int(m.group(1)) if m else -1
-
 
 def fnum(s, d=0.0):
     try:
         return float(s)
     except (TypeError, ValueError):
         return d
-
 
 def compare(gd: dict, arm: dict, ticks: list[int], gd_dead_t: int, arm_dead_t: int) -> dict:
     """arm[t] = (x, y, vy, mode, up, mini)."""
@@ -235,7 +226,7 @@ def compare(gd: dict, arm: dict, ticks: list[int], gd_dead_t: int, arm_dead_t: i
         gx, gy, gv = fnum(g["x"]), fnum(g["y"]), fnum(g["yvel"])
         dx, dy, dv = abs(a[0] - gx), abs(a[1] - gy), abs(a[2] - gv)
         if first_any is None and (dx > ANY or dy > ANY):
-            # the dump prints %.9g and the model trace %.10g: below ANY the two texts can differ for the same float
+
             first_any = (t, "x" if dx > ANY else "y")
         if first_off is None and (dx > TOL or dy > TOL):
             first_off = (t, "x" if dx > TOL else "y", round(a[0] - gx, 4), round(a[1] - gy, 4))
@@ -252,7 +243,6 @@ def compare(gd: dict, arm: dict, ticks: list[int], gd_dead_t: int, arm_dead_t: i
             "max_dvy": max_dvy, "first_mode": first_mode, "first_up": first_up, "first_mini": first_mini,
             "died": arm_dead_t}
 
-
 def run_window(w: dict, a) -> dict:
     name = w["name"]
     win = CAP8 / name
@@ -262,7 +252,7 @@ def run_window(w: dict, a) -> dict:
     if not (win / "btraw.csv").exists():
         res["error"] = "no btraw.csv"
         return res
-    # ---- shadow
+
     st_csv = out / "shadow.csv"
     args = [a.self_test, str(win / "btraw.csv"), str(win / "objrects.txt"), str(win / "ctraw.csv")]
     if w["pass_range"]:
@@ -272,13 +262,13 @@ def run_window(w: dict, a) -> dict:
         if k.startswith("ST_"):
             del env[k]
     env["ST_STATE"] = str(st_csv)
-    for kv in a.shadow_env or []:   # e.g. ST_LAYERFREEZE=1: the shadow's layer words from ctraw at tick F only
+    for kv in a.shadow_env or []:
         k, _, v = kv.partition("=")
         env[k] = v
     res["shadow_env"] = a.shadow_env or []
     reuse = Path(a.reuse_shadow) / name if a.reuse_shadow else None
     if reuse is not None and (reuse / "shadow.csv").exists() and (reuse / "self_test.out").exists():
-        # the shadow arm of an earlier run with the same self_test (only the model arm changes between --model-flag runs)
+
         import shutil
         shutil.copyfile(reuse / "shadow.csv", st_csv)
         out_txt = (reuse / "self_test.out").read_bytes()
@@ -308,34 +298,30 @@ def run_window(w: dict, a) -> dict:
                 sh_dead = t
     F = first_tick
     res["seed_tick"] = F
-    # ---- GD
+
     gd = read_dump(win / "dump.csv")
     gdd = gd_death(win)
     res["gd_death"] = gdd
-    # ---- model
+
     plan = out / "plan.txt"
     res["plan_edges"] = write_plan(win, plan)
     r0 = gd.get(F)
     if r0 is None:
         res["error"] = f"no dump row at the seed tick {F}"
         return res
-    # the world up to the window's end (+2): the model's replay runs on, but nothing past the window is compared
-    # one world file per worker process, overwritten by its next window (a full run's worlds came to ~7 GB when
-    # each window kept its own): disk stays at <jobs> files. --keep-world keeps the old per-window file.
+
     if a.keep_world:
         world = out / "world.groups.txt"
     else:
         wd = Path(a.world_dir) if a.world_dir else Path(a.out) / "_world"
         wd.mkdir(parents=True, exist_ok=True)
-        # --world-dir: one file per worker slot (0 .. jobs-1), shared by every run that names the dir, so repeated runs
-        # overwrite the same few files instead of leaving <jobs> new ones each
+
         world = wd / (f"slot{_SLOT}.groups.txt" if a.world_dir and _SLOT is not None else f"{os.getpid()}.groups.txt")
-    # the world runs to the dump's last tick, not to the window's end: past `to` a world cut at to+2 holds every mover where it stood at the cut, and the model's rows there say nothing about the model
-    # (a custom level at 16773: the size portal uid 13853 moves, frozen 17.7 px off, so the model took it 9 ticks late). --world-to-window keeps the old cut.
+
     gd_last = max(gd) if gd else w["to"]
     world_end = (w["to"] + 2) if a.world_to_window else gd_last
     res["groups"] = write_groups(win, world, world_end)
-    # where the model's rows can be compared with GD's: as far as the world reaches (the last wtrace tick, at least the window's end; no wtrace = nothing moves, the whole dump), never past the dump
+
     cmp_end = gd_last if res["groups"]["src"] is None else min(gd_last, max(res["groups"]["last_tick"], w["to"]))
     if a.world_to_window:
         cmp_end = w["to"]
@@ -360,13 +346,12 @@ def run_window(w: dict, a) -> dict:
         margs += ["--spentpad", ",".join(map(str, sp))]
     if so:
         margs += ["--spentorb", ",".join(map(str, so))]
-    # the loop's anchor payload, the part this capture can give: the gravity portals GD had spent by F (cfg
-    # portalpayload, on in the loop). Not given: the touch payload (off in the loop) and the hist payload.
+
     p1 = fired_before(win, "portalseed", F)
     p2 = fired_before(win, "portalseed", F, "map2")
     if p1 or p2:
         margs += ["--anchor-state", "owns=portal;portal=" + ",".join(map(str, p1)) + ";portal2=" + ",".join(map(str, p2))]
-    if a.shadow_seed:   # leveldp --shadowstep: the shadow's first image is the game's at F, as self_test's
+    if a.shadow_seed:
         sf = out / "shadowseed.txt"
         res["shadow_seed_written"] = write_shadow_seed(win, F, sf)
         if res["shadow_seed_written"]:
@@ -382,8 +367,7 @@ def run_window(w: dict, a) -> dict:
     mst = re.search(r"^shadowstep: eligible .*$", so_txt, re.M)
     res["shadowstep"] = mst.group(0) if mst else None
     m = re.search(r"REPLAY: model DIED at t=(\d+)", so_txt)
-    # the replay names the row after the dying step (measured on the death windows: GD and the shadow die at D,
-    # "model DIED at t=D+1" with the trace row D+1 its last); the death on GD's tick is that minus one
+
     md_raw = int(m.group(1)) if m else -1
     md = md_raw - 1 if md_raw >= 0 else -1
     res["model_died_raw"] = md_raw
@@ -409,32 +393,28 @@ def run_window(w: dict, a) -> dict:
     ticks = list(range(F + 1, w["to"] + 1))
     res["shadow"] = compare(gd, shadow, ticks, gdd, sh_dead)
     res["model"] = compare(gd, model, ticks, gdd, md)
-    res["model_full"] = compare(gd, model, list(range(F + 1, cmp_end + 1)), gdd, md)   # F+1 .. cmp_end: as far as the world reaches
-    # a death past the window's end is not the window's (the model's replay runs on to the level's end)
+    res["model_full"] = compare(gd, model, list(range(F + 1, cmp_end + 1)), gdd, md)
+
     for arm in ("shadow", "model"):
         d = res[arm]["died"]
         res[arm]["died_in_window"] = d if (d >= 0 and d <= w["to"]) else -1
         res[arm]["model_last_tick"] = max(model) if (arm == "model" and model) else None
     res["gd_dead_rows"] = [t for t in ticks if t in gd and gd[t].get("dead") == "1"][:3]
-    # the seed itself: the shadow's atButtons(F) and the model's start against dump(F)
+
     res["seed_check"] = {"shadow": compare(gd, shadow, [F], -1, -1)["first_any"]}
     return res
 
-
 _SLOT = None
-
 
 def _init_slot(q) -> None:
     global _SLOT
     _SLOT = q.get()
 
-
 def safe_run_window(w: dict, a) -> dict:
     try:
         return run_window(w, a)
-    except Exception as e:  # noqa: BLE001 -- one window's failure is reported in its row, not the run's
+    except Exception as e:
         return {"name": w["name"], "set": w["set"], "from": w["from"], "to": w["to"], "error": f"{type(e).__name__}: {e}"}
-
 
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -456,7 +436,7 @@ def main() -> int:
     q = mp.Manager().Queue()
     for i in range(a.jobs):
         q.put(i)
-    with ProcessPoolExecutor(a.jobs, initializer=_init_slot, initargs=(q,)) as ex:   # processes: the wtrace conversion is Python and holds the GIL
+    with ProcessPoolExecutor(a.jobs, initializer=_init_slot, initargs=(q,)) as ex:
         res = list(ex.map(partial(safe_run_window, a=a), ws))
     Path(a.out).mkdir(parents=True, exist_ok=True)
     (Path(a.out) / "results.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
@@ -466,7 +446,5 @@ def main() -> int:
               "| model", m.get("first_off"), m.get("died"), "| gd death", r.get("gd_death"))
     return 0
 
-
 if __name__ == "__main__":
     raise SystemExit(main())
-
