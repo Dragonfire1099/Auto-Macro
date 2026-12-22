@@ -16,7 +16,7 @@
 // WHEN. On by default (cfg replaypanel), the key turns it off, and only while a solve runs: the showing of the solution
 // is a replay and the panel is not drawn there. Both ends of a solve empty it.
 //
-// WHAT IT NEVER DOES. It writes nothing the solver reads, holds no pointer into the game, takes the main thread's
+// Replay panel boundaries. It writes nothing that the solver reads, holds no pointer into the game, takes the main thread's
 // copy of the rows once per change and does its file reading and parsing on one background thread per input. Off, or
 // outside a solve, a frame costs a few tests.
 #include <chrono>

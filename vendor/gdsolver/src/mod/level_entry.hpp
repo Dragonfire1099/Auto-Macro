@@ -258,7 +258,7 @@ inline bool enterConfiguredLevel() {
 // A clone cut down to what the window can reach restores two to three times
 // faster, and the restore is 86-89% of a section search.
 //
-// WHAT THE SWAP DOES NOT CARRY: the new PlayLayer starts the level from the
+// A level swap does not carry the old PlayLayer state: the new PlayLayer starts the level from the
 // top. Every group, toggle, counter and moved object is back at its load state,
 // and so is the attempt counter -- a caller that wants the world as it stood at
 // tick T has to replay to T again, which is what the section handoff already

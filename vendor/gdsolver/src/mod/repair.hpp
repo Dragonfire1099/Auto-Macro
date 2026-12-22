@@ -1213,7 +1213,7 @@ constexpr long long kCapTiers[] = {16000, 40000};
 constexpr double kTierYq = 0.5, kTierVq = 2.5;
 inline int g_capTier = 0;    // 0 = the base setting
 inline bool g_capEnvNow = false;   // cfg dpcapenvrepeat: the searches are asked for --capenvelope (until the run is deeper)
-// THE SAME LADDER, ANSWERED THE SAME. When a ladder finds no anchor, escalate() changes the setup and the wall is asked
+// The ladder can produce the same answer repeatedly. When a ladder finds no anchor, escalate() changes the setup and the wall is asked
 // again -- but a step can change nothing the searches see (the doors not entered on a stretch that has none, a
 // re-recording of geometry that does not move), and the whole ladder then runs again to the same answers. Measured on
 // a custom level (trunk e7f99a61, wall t=27344): three ladders of nine searches each, every search's states / capHits / tail
@@ -1228,7 +1228,7 @@ inline std::string g_ladderAnswers;      // the ladder of the job in flight (wri
 inline std::string g_exhaustedAnswers;   // ...and of the last ladder that found no anchor
 // cfg dpsearch: the run has said which search answers its calls, and why a chosen one was not used (baseArgs); once per run.
 inline bool g_searchNoted = false;
-// MEASURED AND REJECTED (2026-08-23): the driver retries a doomed anchor with more capacity on
+// Measured and rejected on 2026-08-23: the driver retries a doomed anchor with more capacity on
 // a coarser grid (16,000 then 40,000 states, yq 0.5 / vq 2.5), and that ladder is what carries
 // lv16 there. Ported here it cost 4-20x and changed no outcome:
 //
@@ -1585,7 +1585,7 @@ inline long long g_voidDt = -1, g_voidT0 = -1;
 inline float g_voidX0 = 0.f;
 inline void voidDeeper(const char* how);
 inline bool g_phantomLifted = false;      // released once; never veto again after that
-// A KILL-ONLY DEATH IS WORTH TWO ORDINARY ONES. When the recorder finds that the
+// Count a kill-only death as twice an ordinary death. When the recorder finds that the
 // game killed the player where the model did not AND the transition physics
 // agrees to within kNoopEps on both bodies, there is nothing else that death can
 // teach: the model already moves the player exactly as the game does and only
@@ -1606,7 +1606,7 @@ inline bool g_phantomLifted = false;      // released once; never veto again aft
 // The veto is the mechanism that fits, and it was already firing at all three;
 // what it was spending was the four rounds of evidence.
 //
-// ONE CREDIT PER ITERATION. A multi-tick divergence writes one record per tick,
+// Give one credit per iteration. A multi-tick divergence writes one record per tick,
 // and the claim being made is about the DEATH, not about each record.
 // (the test itself lives in writeFixup, where kNoopEps and the errors are)
 inline int g_killVetoIter = -1;
@@ -1699,7 +1699,7 @@ inline std::string g_fixupPath;      // declared here; the recorder below fills 
 
 // ---- what the loop has decided it needs, decided while running ----
 //
-// NOTHING HERE IS PER LEVEL. Every one of these is a switch the loop throws when it can see for
+// These settings are not tied to a specific level. The loop enables each switch when it can see
 // itself that it needs to, because a table of "lv19 needs this, lv22 needs that" is a table
 // somebody has to write for the twenty-third level, and there is no way to write it for a level
 // nobody has played. What a level needs shows up in how the run is going, so that is where it is
@@ -2152,7 +2152,7 @@ constexpr float kOffBoard = 1200.f;
 // counts when it lasts more than the one tick a teleport's lag lasts. The credit is still the
 // first tick outside.
 //
-// ONCE PER ATTEMPT, NOT PER BAND. Re-arming on every change of the band (d3bf9c8) removed the
+// Arm this once per attempt, not once per band. Re-arming for every band change (d3bf9c8) removed
 // legitimate credits too: lv22's band moves with the camera, the player is outside it when it
 // leaves the board, and all five of the credits that run's dump holds were lost -- the level
 // then spent 48 rounds under the arc. The inherited band cannot be told by its value either:
@@ -2161,7 +2161,7 @@ constexpr float kOffBoard = 1200.f;
 // gives every credit the plain test gives, at the same tick, except the t=1 and the teleport
 // ones, and adds none.
 constexpr int kOffBoardTicks = 2;
-// A TELEPORT THE BAND DOES NOT FOLLOW. The 4002 case above has the band
+// Teleports are not part of the followed band. The 4002 case above has the band
 // catching up one tick later; lv22 with coins has it not catching up for 112 ticks. t=1,818
 // (coin-on bundle cold, 2026-09-30, attempts 5/8/10/13): a spider goes from y=224.3 to 3,210.0 in
 // one tick. GD's camera goes with it on that tick (camy 27.5 -> 2,449.1), but pmin/pmax stay at the
@@ -2343,7 +2343,7 @@ inline std::string recProvArg() {
     }
     return std::to_string(rec) + "," + std::to_string(anc) + "," + std::to_string(g_groupsDepth);
 }
-// THE COPIES OF A GROUPS RECORDING KEPT BESIDE A DIED ATTEMPT (cfg capture): dp_groups_itN (what
+// Captured groups recordings kept beside a failed attempt (cfg capture): dp_groups_itN (what
 // the died plan was solved against) and dp_fixin_groups_itN_K (what the recorder's replay read).
 // Nothing in the loop reads them back -- the solver's --groups are dp_groups_boot / _deep /
 // dp_groups.txt, one file each -- and both writers copied the same bytes: on a custom level every death
@@ -3376,7 +3376,7 @@ inline void addWorldArgs(std::vector<std::string>& a) {
 
 // Say once what the solver is actually being told, and again whenever it changes.
 //
-// CALLED AT THE HANDOVER, not inside baseArgs. The argv is assembled in two places --
+// Called at the handover, not inside baseArgs. The argv is assembled in two places --
 // baseArgs builds the common part and each caller appends its own (--start, --startband,
 // --anchor-state, the cfg dpArgs) -- so a line printed inside baseArgs carries the half
 // that is the same everywhere and omits the half that distinguishes one solve from the
@@ -4197,7 +4197,7 @@ inline std::string startArg(long long t0, const AnchorRow& r, int held, int swin
 // Every value is the state AT t0: a value written at t0+1 lands one tick of
 // motion further on, which shows up as a first-tick difference of about one dx.
 //
-// OWNERSHIP IS CLAIMED FROM WHAT WAS CARRIED, NEVER UNCONDITIONALLY. An empty
+// Ownership comes from carried state, never from an unconditional default. An empty
 // payload that still says `owns=touch` tells dp to take trig and fireB from
 // here and then hands it nothing, so the recording-derived seeding is
 // suppressed on every level and replaced by nothing. That is not hypothetical:
@@ -4573,7 +4573,7 @@ struct TraceRow {
 // built out of defaults.
 inline std::string g_traceClassMissing;
 
-// BY NAME, NOT BY POSITION. Three trace schemas exist side by side -- the
+// Match trace fields by name, not by position. Three trace schemas exist side by side -- the
 // replay trace this reads is 36 columns, the witness resim's is 16, and
 // trace.csv is 7 -- and they agree on the first eleven names and then diverge.
 // Read positionally, asking a 16-column row for column 18 either throws the row
@@ -5933,7 +5933,8 @@ struct AutoWindow {
     bool pastMax = false;   // cfg dpsecmaxback: the next window would begin further back than that
 };
 //
-// A WALL GETS AS MANY AS IT TAKES, each reaching further back: 200, 400 and 800 ticks before the
+// A wall can use as many recovery windows as needed, reaching further back with each pass:
+// 200, 400, and 800 ticks before the
 // death (or the fixups' head, if that is earlier), then 800 more each time, until a window that
 // begins at the level's first tick has failed too. Only the first keeps a pinned stretch.
 // Measured (4002, current model): the one window at the wall t=22,914 began 200 ticks before it
@@ -6081,7 +6082,7 @@ inline long long g_swEvent = -1;  // the tick player 1's size last changed befor
 inline int g_swSize = -1;         // the size the probe forces and the windows keep (0/1)
 inline int g_swTier = 0;          // kept windows fired
 inline AutoWindow g_swWin;        // the wall's first window, which the probe searches again
-// THE REQUIREMENT OUTLIVES THE WINDOW. Once a kept window is spliced, the size it kept is what the
+// The recovery requirement outlives its original window. Once a kept window is spliced, the size it kept is what the
 // run needs at that wall, and every wall the new way meets before it is judged under that need.
 // Asked wall by wall, a wall in between reversed it: on the custom level the kept splice's way
 // died at t=25,001 on a spike hung under a block in the dual section, the probe there crossed at
@@ -6092,7 +6093,7 @@ inline AutoWindow g_swWin;        // the wall's first window, which the probe se
 inline int g_reqSize = -1;          // the size the run keeps (0/1), -1 = none
 inline long long g_reqFrom = -1;    // ...from the kept window's head
 inline long long g_reqUntil = -1;   // ...until it is past this tick (the wall, plus the margin)
-// THE SIZE AT THE WALL, ASKED OF THE MODEL FIRST. "Keep the size from before its change" is the wrong
+// Ask the model for the size at the wall first. "Keep the size from before its change" is the wrong
 // question when the change cannot be avoided and only a later portal undoes it: on a custom level's
 // ship stretch the mini portal spans the corridor (90 px tall) and a normal portal ~400 px on gives the
 // size back; every kept window (cap 100, 200, 400) found nothing, and the ladder meanwhile went back
@@ -11538,7 +11539,7 @@ inline bool escalate() {
         g_curBackoff = kBackOff;
         g_stallRuns = 0;
         anchors::ladderOn(false);
-        // THE DEEPEST VERIFIED PLAN IS KEPT. An earlier version cleared it, on the theory that
+        // Keep the deepest verified plan. An earlier version cleared it, assuming that
         // the point of a restart is to escape the prefix -- and that threw lv22 from x=3,615
         // back to x=622 and straight into giving up, because a plan the model can build alone
         // is not the plan the loop built by re-anchoring on the game a dozen times. If the

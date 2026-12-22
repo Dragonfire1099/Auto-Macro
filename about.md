@@ -18,4 +18,4 @@ During a replay, the default **F2** key pauses or resumes, **F7** restarts the r
 
 Platformer levels and some unusual or nondeterministic custom mechanics may not be supported. A route is not reported as cleared or saved until Geometry Dash itself confirms the replay.
 
-Auto Macro is based on the MIT-licensed GD Solver core; see `THIRD_PARTY.md`.
+Auto Macro uses the MIT-licensed GD Solver core. See `THIRD_PARTY.md` for attribution.

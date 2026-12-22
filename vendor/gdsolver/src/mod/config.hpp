@@ -1,5 +1,5 @@
 #pragma once
-// Session configuration (autorun.cfg keys), data root, shared session state.
+// Session configuration, the mod data directory, and shared runtime state.
 #include "mod/prelude.hpp"
 #include "mod/plan_edges.hpp"   // InputCmd, pushInputMask, writeInputLines
 #include "mod/rng_early.hpp"   // kRngEarlySeed, rngEarlyParse (cfg rngearly; no game dependency)
@@ -196,14 +196,14 @@ struct Config {
     // argument to the solver's own command line (repeatable), so anything the CLI takes can be
     // tried without a rebuild.
     bool dpSolve = false;
-    // `dphorizon` is THE LENGTH OF THE PLAN in ticks, not the depth of the search. 0 = derive
-    // it from the level, which is the only sane default for a single solve: with a fixed 3000
-    // the plan simply stops there and the player dies where it ran out -- measured on lv1,
-    // x=4,092 of 26,724, i.e. exactly the 15% that looked like a solver failure.
+    // dphorizon is the maximum length of a plan, in ticks, not the search depth.
+    // Zero derives the length from the level. This is the safer default for a solve:
+    // a fixed limit of 3000 ticks stopped too early on lv1 at x=4,092 of 26,724,
+    // even though the player was only 15% through the level.
     int dpHorizon = 0;
-    // THE PLAN LENGTH AND THE REJOIN (default on since 2026-09-19). On the 22-level cold run in
-    // one session, measured with nothing else running on the machine: step + adaptive length +
-    // fast veto 1,437 s; plus the rejoin 1,120 s (and 1,123 s on a second run, every round of
+    // Plan length and rejoining (enabled by default since 2026-09-19). In a 22-level cold run,
+    // stepping plus adaptive length and fast veto took 1,437 seconds. Rejoining added 1,120 seconds
+    // (and 1,123 seconds in a second run, every round of
     // every level identical). The previous habit (plan the whole level, shorten after stalls)
     // was published at 30 minutes for v0.1.4; measured next to the step length on a machine that
     // was also running other work it was 2,199 s against 1,629 s. Each is a cfg so a diagnostic
@@ -727,14 +727,14 @@ struct Config {
     // before each coin a state still lacks, so a minority route to the coin is not thinned away (dp
     // thread_pool.hpp g_coinWinY).
     std::string dpCoinWin = "60,2,700";
-    // THE GLITCH-AVOID MODE, the user's choice on the play menu ("Avoid glitches", Solve only) or
+    // Glitch avoidance is selected on the play menu ("Avoid glitches", Solve only) or with
     // cfg `glitchavoid=1`. Off is the default and what every cold runs with. Handed to the searches
     // only (baseArgs), never to the fixup recorder's replay: it drops branches, it is not the game's
     // physics, and a replay that "died" on it would teach the model a revive. (The three margins it
     // used to carry, glitchportal / glitchwave / glitchembed, read the old tick's collision pass and
     // went with it; so did wavecentre.)
     bool glitchDeco = false;    // cfg `glitchdeco=1`: dp's --glitchdeco (hazard look-alikes)
-    // THE WAVE'S BEHAVIOUR (Avoid glitches, third choice): cfg `avoidwave=1` (with `glitchavoid=1`), or
+    // Wave behavior (the third "Avoid glitches" choice): cfg `avoidwave=1` (with `glitchavoid=1`), or
     // `wavepulse=<ticks>` on its own. 0 = off, the default. Searches only (baseArgs): dp's --wavepulse
     // (the wave's button keeps a level at least this long). A search that finds no route with it is
     // retried without it (repair.hpp escalate, g_waveRelaxed) and the run says so.
@@ -1084,13 +1084,13 @@ struct Config {
     // Record orb firing points (press tick / fire tick / offset from the orb centre)
     bool orbTrace = false;
     float orbTraceX = 0; // >0: record only orbs near this x (±300)
-    // SUBSTITUTION PROBE (cfg `subringspent=1`, windowed by hbfrom/hbto, default off).
+    // Substitution probe (cfg `subringspent=1`, windowed by hbfrom/hbto, default off).
     // Forces the player's +0x98a ("this press has not been consumed", the per-tick mirror
     // of 0x986 written at 0x389f18) to 1 for the duration of one ringJump call, so GD runs
     // its own ring path under the MODEL's rule ("a held press still fires") instead of its
     // own. It answers a question observation cannot: not "what differs" but "what does
     // changing this rule DO", in GD's arithmetic.
-    // THIS MAKES THE RUN NOT-GD. A dump produced with this set must never reach gdref or a
+    // This setting makes the run differ from normal Geometry Dash behavior. A dump produced with this set must never reach gdref or a
     // baseline; the session prints `subst:` lines so a stray dump names itself.
     bool subRingSpent = false;
     // Record pad firing (cfg `padtrace=1`). Makes activatedByPlayer (pad types only, with
@@ -1566,7 +1566,7 @@ inline bool g_uiSession = false;
 // with evidence, and the iteration counts it produces have to equal the ones a fresh process
 // gives, level for level. That equality is the test.
 //
-// DELIBERATELY NOT A Config MEMBER: leaving a level resets g_cfg to its defaults
+// Deliberately outside Config: leaving a level resets g_cfg to its defaults,
 // (PlayLayer::onQuit), and this list has to outlive that.
 namespace suite {
 

@@ -440,8 +440,7 @@ class $modify(PlayLayer) {
                 auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::steady_clock::now() - t0).count();
                 if (!ok) {
-                    // THIS IS THE POINT: before crashing, leave an explicit note that it is
-                    // corrupted
+                    // Record the heap-corruption finding before the process exits.
                     postmortem::writeRaw("HEAP CORRUPTED (detected by heapcheck)");
                     writeResult("heapcheck: CORRUPT at attempt "
                         + std::to_string(solver::g_totalAttempts)
@@ -1067,7 +1066,7 @@ class $modify(PlayLayer) {
             // Frames outside the game module are dropped, which leaves the
             // chain of GD callers in order.
             //
-            // ONE LINE PER DEATH, NOT PER CALL. The first version wrote here, for
+            // Write one line per death, not per call. The first version wrote here for
             // every call, and choked a repair loop on its first minutes: 22,151
             // lines, five a tick, and not one replay finished. Those calls come
             // from runs that cannot die (the recorder's no-death pass, the section
@@ -1171,7 +1170,7 @@ class $modify(PlayLayer) {
         // triggers fire normally and the recording reaches the end in a single run
         if (swallowBody) return;
         // Count which player a death in a dual section came from (diagnostic).
-        // COUNTED AFTER THE ORIGINAL CALL, for the same reason the killer: line
+        // Count this after the original call, for the same reason as the killer line:
         // below is written there: `!wasDead` alone counts every destroyPlayer GD
         // makes, and GD makes anti-cheat calls that kill nobody. Measured on
         // calib_slopespike_wave, which completes at 100% with no `death:` line at
@@ -1382,7 +1381,7 @@ class $modify(PlayLayer) {
             size_t got = 0;
             for (auto pu : solver::g_coinPickupTick)
                 if (pu >= 0 && pu <= g_tick) ++got;
-            // COARSE ON PURPOSE, and the line has to say so. This witness tests
+            // The witness deliberately uses coarse timing, and the log makes that clear.
             // |dx| and |dy| against COIN_RADIUS (20) at the coin's LOAD
             // position, while GD credits the player's per-mode box against the
             // coin's LIVE one -- 35 for a cube, 33.5 for a spider, and the

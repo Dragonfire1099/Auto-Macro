@@ -29,7 +29,7 @@ inline std::string summary();
 inline size_t heldBytes();   // what the slice holds allocated (cfg memcensus)
 }  // namespace levelslice
 
-// ATTEMPT SEQUENCE. A plan file may hold several attempts: `attempt=<N>` starts block N, its `input=` lines are
+// Attempt sequence. A plan file may contain several attempts: `attempt=<N>` starts block N, and its `input=` lines are
 // relative to that attempt's own tick 0, and `until=<tick>` ends a block that does not end in a death by
 // restarting the level at that tick (a person pressing restart). A level that is not the same on its first
 // attempt (an Item Persistence / attempt-count start, see level_warnings) is cleared by running the earlier

@@ -323,7 +323,7 @@ inline int g_secState = 0;           // ...the kind of the rung in flight
 // sit crossed it in 61 s, and with the answer spliced in the loop was past the
 // wall on its next iteration.
 //
-// THE SPLICED STRETCH HAS TO BE PINNED. The ladder's backoff grows while the
+// The spliced stretch has to stay fixed. The ladder's backoff grows while the
 // next wall holds, and once it reaches back past the splice the stretch is
 // re-planned by the model that could not do it: measured on the same level, a
 // pin that was dropped that way cost 3 of the next 15 rounds, each dying on the

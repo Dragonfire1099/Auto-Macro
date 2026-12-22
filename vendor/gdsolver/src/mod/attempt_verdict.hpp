@@ -1,5 +1,5 @@
 #pragma once
-// WHAT ENDED AN ATTEMPT, as the game-side guards know it, and the loop's decisions that read it (design: notes/design_wall_key_and_fixed_point_gd01_1119.md,
+// Records how an attempt ended, as reported by the game-side guards, and the loop decisions that use it (design: notes/design_wall_key_and_fixed_point_gd01_1119.md,
 // stage S1). No game dependency on purpose: tools/verdict_test.cpp compiles this alone and walks every path -- including the two a cold run rarely reaches
 // (an overlong attempt, a void attempt).
 //

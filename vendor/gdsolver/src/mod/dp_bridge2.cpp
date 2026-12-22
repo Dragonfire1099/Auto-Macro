@@ -61,9 +61,10 @@
 #include <xmmintrin.h>   // as cli.hpp and repair.hpp: x86 only, so the Android build compiles
 #endif
 
-// THE SECOND COPY'S STDOUT IS HELD, and printed or thrown away with the search it came from
-// (dp_bridge.cpp), so that a log reads as it would if the plain search had run in the first copy:
-// after the ladder's line that hands over to it, not through the ladder's attempts. The core
+// The second search copy holds its standard output until the search finishes. It is then
+// printed or discarded together with that search (dp_bridge.cpp), so the log reads as it would
+// if the plain search had run in the first copy: after the ladder's handoff line, not alongside
+// the ladder's attempts. The core
 // writes stdout through std::printf, std::fputs, std::fwrite and std::fflush only; inside this
 // file `std` names dp2std, which has those four and everything else from std. stderr and files
 // go straight through.

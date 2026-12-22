@@ -467,7 +467,7 @@ class $modify(GJBaseGameLayer) {
     // function whose NAME looks right, collectedObject, is `win inline` in the
     // 2.2081 bindings and cannot be hooked at all.
     //
-    // OBSERVE ONLY -- the original always runs. It writes GD's in-level "already
+    // Observation only; the original call always runs. It writes GD's in-level "already
     // collected" dictionary, so suppressing it would change the game instead of
     // measuring it, and it is not where a coin is earned: the awards still die at
     // storeSecretCoin / storeUserCoin / checkCoinAchievement (hooks_system.cpp), and
@@ -1640,7 +1640,7 @@ class $modify(GJBaseGameLayer) {
         // rendering -- is the point; in the reverse order the first updateVisibility after
         // resuming steps on state that piled up while stopped
         //
-        // ABOVE THE STOPS, and that is the whole reason it is here rather than below them.
+        // Keep this above the stop checks. That placement is intentional.
         // A search holds the level with g_paused (repair.hpp's spawn), so for the entire time the
         // solver thread is working, every frame returned before reaching this -- the request sat
         // raised, the screen stayed black, and pressing the key again did nothing because the
@@ -1807,8 +1807,9 @@ class $modify(GJBaseGameLayer) {
             // seek renders very few -- so the effect is still near its beginning when the cover
             // lifts and plays out over the arrival.
             //
-            // NOT purgeDanglingActions() here, whatever the render toggle does. Tried
-            // 2026-08-28: it takes the PLAYER's actions with everything else, and the player
+            // Do not call purgeDanglingActions() here, regardless of the render toggle.
+            // We tested this on 2026-08-28: it removes the PLAYER's actions along with
+            // everything else, and the player
             // came back from a rewind invisible -- its spawn animation is an action like any
             // other, and purging one mid-flight leaves the sprite wherever that action had got
             // to. The toggle can afford it because it resets the level immediately afterwards;
@@ -1885,7 +1886,7 @@ class $modify(GJBaseGameLayer) {
         if (!lockedNow) g_endzoneLockStart = {};
         else if (g_endzoneLockStart.time_since_epoch().count() == 0)
             g_endzoneLockStart = nowLock;
-        // THE WAIT FOR THE END SEQUENCE. Once the goal has the player (m_isLocked) the fast loop drops to one tick a frame so that wall
+        // Wait for the end sequence. Once the goal has the player (m_isLocked), the fast loop drops to one tick per frame so wall
         // time reaches the game's own end sequence, and the sequence is 1.0 s of it: PlayLayer::playEndAnimationToPos (22091 base+0x50a2a0) runs on
         // player 1 CCSequence(CCEaseIn(CCBezierTo(1.0 s), 1.2), CCCallFunc(PlayLayer::levelComplete)) through CCNode::runAction, so it is the action
         // manager -- updated by the scheduler, at the start of the frame, outside the layer's update -- that calls levelComplete when 1.0 s of the
@@ -2445,7 +2446,7 @@ class $modify(GJBaseGameLayer) {
         // behaviour, because changing that would change what every recorded
         // run means.
         //
-        // IT DOES NOT EXPLAIN THE DRIFT IT WAS AIMED AT. With the drain in, the
+        // This check does not explain the drift it was designed to catch. With the drain in, the
         // spine still tracks to exactly depth 158 and comes apart with the same
         // 0.126 px -- so either the event is not the one that strips the hold,
         // or the hold is lost some other way. Kept because the mechanism is
@@ -6971,7 +6972,7 @@ class $modify(GJBaseGameLayer) {
         // effect next frame, so within the same frame the old layer's remaining updates
         // still run and would dirty g_tick / the input cursor
         if (static_cast<GJBaseGameLayer*>(PlayLayer::get()) != this) return;
-        // TRIED AND REMOVED (2026-09-01): skipping this counter for the frozen
+        // Tried and removed on 2026-09-01: skipping this counter for the frozen
         // updates after a checkpoint restore. The decompilation says resetLevel
         // sets layer+0x32a4 = 2 and getModifiedDelta then hands the next two
         // updates a dt of 0, which would let a restore spend two ticks without
@@ -7930,7 +7931,7 @@ class $modify(GJBaseGameLayer) {
                     if (lg.empty() || lg.back().x != lx || lg.back().y != ly || lg.back().on != on)
                         lg.push_back({(long long)g_tick, lx, ly, on});
                 }
-            // WHERE EACH COIN IS, not where it loaded, said once as the player
+            // Report where each coin is, rather than where it loaded. Say this once as the player
             // comes level with it. The two differ whenever a group has moved it,
             // and every other line here prints the load-time row -- which is how
             // lv21's third coin read as "sitting at (21813,191) and refusing to

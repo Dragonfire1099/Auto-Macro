@@ -21,7 +21,7 @@ using namespace p1;
 class $modify(PadTraceGameObject, EnhancedGameObject) {
     GDSOLVER_HOOK_GUARD()
     void activatedByPlayer(PlayerObject* p) {
-        // THE ANCHOR PAYLOAD'S SOURCE. This is the only setter of the flag the
+        // Source of the anchor payload. This is the only setter of the flag the
         // spawn queue reads, and triggers reach it because EffectGameObject
         // derives from EnhancedGameObject -- so a touch trigger firing is
         // observable here exactly, with no polling and no threshold.
@@ -464,7 +464,7 @@ class $modify(PlayerObject) {
     // in world space, fires spuriously at u=423 (lv22 t=4,688).
     // Replacing it with "cross on world X" broke the first section, so DO NOT GUESS THE
     // TEST AXIS — ASK GD. Once this line appears, the tick and the partner are settled.
-    // RECORD THE RISING EDGE of the modifier counters
+    // Record the rising edge of each modifier counter.
     // (m_stateNoAutoJump/DartSlide/HitHead/FlipGravity/Force). collisionCheckObjects
     // writes a 2 according to the id of the object it touched, and the tail of
     // PlayerObject::update decrements unconditionally, so "a 2 was read = touching it on
@@ -708,7 +708,7 @@ class $modify(PlayerObject) {
                 if (f.first == uid) return;
             ringseed::g_fired.push_back({uid, (int)g_tick});
         };
-        // SUBSTITUTION PROBE (cfg `subringspent=1` + the hbfrom/hbto window, default off).
+        // Substitution probe (cfg `subringspent=1` and the hbfrom/hbto window, default off).
         // Observation answers "what differs"; this answers "what does changing the RULE do",
         // in GD's own arithmetic. 0x389f18 copies 0x986 ("this press has not been consumed")
         // into 0x98a once per tick and ringJump early-returns on it, so forcing 0x98a to 1
@@ -717,7 +717,7 @@ class $modify(PlayerObject) {
         // that rule is the whole of the difference or only part of it.
         // Only the per-tick MIRROR is written, never 0x986 itself, so GD's own consumption
         // bookkeeping is untouched and the forced bit dies with the call.
-        // THE RESULTING RUN IS NOT GD: every application prints `subst:`, and a dump made
+        // The resulting run is not a normal GD replay: every application prints `subst:`, and a dump made
         // this way must never reach gdref or a baseline.
         const bool inWin = g_tick >= g_cfg.hbFrom
                         && (g_cfg.hbTo <= 0 || g_tick <= g_cfg.hbTo);
@@ -878,7 +878,7 @@ class $modify(PlayerObject) {
         writeResult(buf);
     }
 
-    // WHICH HALF THIS IS, for the collision traces. `hbox`/`hbin`/`slp` were all
+    // Identify which collision trace section this is: `hbox`/`hbin`/`slp` were all
     // gated on `this == m_player1`, so the instrument that names what GD
     // resolved the player against could not see the SECOND BODY at all -- and
     // the second body is exactly what every dual investigation ends up asking

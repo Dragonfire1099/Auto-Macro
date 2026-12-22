@@ -2,7 +2,7 @@
 // Solving a heavy level on a slice of itself (solver/slice.hpp), and verifying the plan on the
 // level itself before anything is filed.
 //
-// THE FLOW. The session's first solve (dpsolve::start) asks maybeSlice first. When the cut
+// Level slicing flow: the session's first solve (dpsolve::start) calls maybeSlice first. When the cut
 // removes at least `slicemin` objects, the level is swapped for a copy without them and the solve
 // starts there, as on any level. The plan that clears the copy is not filed: the level itself is
 // swapped back in and the plan is flown on it (onSliceCleared, then the next start). A clear
@@ -14,7 +14,7 @@
 // the level itself too (maybeCheckWall), and giving up on the copy moves the solve to the level
 // itself (onGiveUp) rather than ending it.
 //
-// WHAT CARRIES ACROSS A SWAP. A swap is one run, not a new one -- choosing a level, solving it and
+// State carried across a level swap. A swap continues one run rather than starting a new one -- choosing a level, solving it and
 // playing the solution back are one frame, so a plan and what the run has learnt are not thrown
 // away because some objects came back. The plan, the fixups (keyed by the player's state, not by
 // any object), the phantom vetoes and the round count carry over. What is keyed by an object's
