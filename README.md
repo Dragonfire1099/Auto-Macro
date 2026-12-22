@@ -22,4 +22,4 @@ The build also produces the standalone `leveldp` search tool under `build-modern
 
 ## Solver source
 
-The rebuilt solver core is based on the MIT-licensed GD Solver project at commit `b177d75a490464850a6792c65dbff9295ed60974`. See [`vendor/gdsolver/LICENSE`](vendor/gdsolver/LICENSE) and [`THIRD_PARTY.md`](THIRD_PARTY.md). The old beam-search implementation is kept in [`legacy-v2`](legacy-v2) for reference.
+The rebuilt solver core is based on the MIT-licensed GD Solver project at commit `b177d75a490464850a6792c65dbff9295ed60974`. See [`vendor/gdsolver/LICENSE`](vendor/gdsolver/LICENSE) and [`THIRD_PARTY.md`](THIRD_PARTY.md). 
