@@ -56,7 +56,7 @@ inline void logVisibilityCrashSwallowed() {
 // position). Setting it around the original call makes GD skip the recording itself, which
 // covers every path inside those functions instead of the handful a hook list can enumerate.
 //
-// IT IS SCOPED ON PURPOSE. `m_isTestMode` is not only read by the recording code:
+// This scope is intentional. `m_isTestMode` is not only read by the recording code:
 // `GJBaseGameLayer::updateCamera` reads it too and skips a camera clamp when it is set. The
 // camera is not decoration here -- the flight band and camera-driven triggers follow it, and a
 // changed camera would change the simulation. So the flag is raised for the duration of the

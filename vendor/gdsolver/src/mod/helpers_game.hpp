@@ -82,7 +82,7 @@ inline bool  g_followTick = false;
 
 // A session that is driving the game and must not make a sound.
 //
-// SILENCE FOLLOWS THE SCREEN, not the session. A solve runs dark and fast by default -- hundreds
+// Silence follows the screen, not the whole session. A solve runs dark and fast by default -- hundreds
 // of attempts a minute with the physics tens of times faster than the song -- and there sound is
 // noise at best; the song restarting the moment the first candidate died was the most jarring
 // thing about the panel's Solve mode. But the screen is one keypress away (F5), and a run being
@@ -391,7 +391,7 @@ inline void sync() {
     // leaves the two hundreds of seconds apart by the time the seek lands. Pausing it here means
     // the resume below re-seeks the song to the tick the game actually arrived at, which is the
     // whole reason g_pausedForSpeed exists.
-    // WHILE A SEEK RUNS, FORCED EVERY FRAME rather than latched on a transition.
+    // While seeking, keep the desired pause state on every frame instead of relying on a transition.
     //
     // Two attempts failed before this one, and both failed the same way: they acted once and
     // something else acted after them. Zeroing the volume before resetLevel zeroed a group the
@@ -426,7 +426,7 @@ inline void sync() {
                                   : (itermap::seeking() ? "seeking"
                                                         : "above the pitch ceiling"));
         } else if (g_pausedForSpeed) {
-            // SEEK FIRST, THEN UNPAUSE. The other order lets the track play from wherever it
+            // Seek first, then resume playback. The reverse order can let the track play from the wrong
             // was parked -- position zero, after a rewind restarted the level -- for however
             // long FMOD takes to act on the seek.
             g_pausedForSpeed = false;

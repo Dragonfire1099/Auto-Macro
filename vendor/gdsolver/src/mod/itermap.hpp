@@ -100,8 +100,8 @@ struct Veto {
 
 // The path a round actually flew, from the anchor it was spliced at to where it died.
 //
-// ONLY THE TAIL, and that is not a saving -- it is the whole content. Every round keeps the
-// prefix GD has already verified and re-solves only what comes after, so the rounds are the SAME
+// This stores only the tail of a round, not a shortened copy of the run. Every round keeps the
+// prefix GD has already verified and re-solves only what comes after, so the rounds are the same
 // trajectory up to their splice point and differ only past it. Drawing them whole would draw one
 // line sixty times over and a fan at the end; drawing the tails draws the fan, which is the part
 // that says anything.
@@ -179,7 +179,7 @@ inline bool mapWanted() { return g_mapPref >= 0 ? g_mapPref != 0 : solveSession(
 
 // F1 and cfg `hud=0` reach both, like every other drawn thing except the bot badge (spec §9).
 //
-// THE BAR IS NOT DRAWN WHILE SOLVING. It is transport for a replay, and the loop owns the level
+// The progress bar is hidden while solving. It provides transport during replays, while the solve loop owns the level
 // while it searches: there is nowhere to seek to, and a press on it is refused (barLive).
 //
 // THE MAP IS. [2026-08-28, user direction] It was off there too, on the grounds that it is being
@@ -202,7 +202,7 @@ inline bool stripVisible() { return barVisible() || mapVisible(); }
 //
 // Where the click asked to be taken to, in level x. 0 = nothing pending.
 //
-// HOW IT GETS THERE, and why it is not the obvious way. The obvious way is the one cfg `watchat`
+// How the bar gets its position, and why it does not use the obvious approach. The direct approach is the one cfg `watchat`
 // already implements: run blind at full speed and switch the screen back on at the target. That
 // cannot be used here. Resuming rendering after a blind stretch walks through renderTogglePress,
 // which raises g_visResetPending, and the update hook consumes that by calling resetLevel()
@@ -216,7 +216,7 @@ inline bool stripVisible() { return barVisible() || mapVisible(); }
 // physics is identical either way: the substep stays 1/240 and only the number of substeps per
 // frame changes, so the run that arrives is the same run that would have arrived at 1x. It is
 // also honest to watch -- you see it scrub rather than teleport.
-// EVERYTHING IS A TICK. The bar used to be a picture of the level's X and clicking it asked for
+// The bar uses ticks for every position. It used to represent the level's X coordinate, and clicking it asked for
 // an x, which is wrong wherever world x is not monotonic -- lv22's rotated and reversed sections,
 // where x stands still or runs backwards while time does not. The playhead wandered there, and an
 // arrival test of "has px passed the target" can fire early, late or never. Time has none of
@@ -1064,7 +1064,7 @@ inline void drawWorld(cocos2d::CCNode* objectLayer) {
 // reliably on screen -- see the note in hud.hpp), and given the level length and the player's x by
 // the caller so this file needs nothing from the game layer.
 //
-// PLACED AGAINST THE VISIBLE RECTANGLE, in the bottom-right corner.
+// Place this against the visible rectangle in the bottom-right corner.
 //
 // Not getWinSize(). The note in hud.hpp records that the right and bottom of getWinSize() are not
 // reliably on screen, and the first version of this strip measured the same thing from the other
@@ -1127,7 +1127,7 @@ inline void logScreenMetrics(cocos2d::CCNode* parent) {
 
 // The bottom-right corner of getWinSize(), which is the whole design rectangle.
 //
-// THE CORNER IS FINE. The note that used to stand in hud.hpp -- that the right and bottom of
+// The corner placement is reliable. The note that used to stand in hud.hpp -- that the right and bottom of
 // getWinSize() are not reliably on screen, measured in a "1706x960 worker window" -- was an
 // artefact of the instrument, not a fact about GD. The display is at 144 DPI, GD is DPI-aware,
 // and the capture tool was not: the window's real client area is 2560x1440 and every screenshot
@@ -1148,7 +1148,7 @@ inline cocos2d::CCRect stripBox() {
     return CCRect(v.width - w - m, m, w, h);
 }
 
-// THE AXIS IS TIME, not the level's x. World x is not monotonic -- lv22's rotated and reversed
+// The axis represents time, not the level's X coordinate. World X is not monotonic -- lv22's rotated and reversed
 // sections run it backwards or hold it still while the run carries on -- so an x axis made the
 // playhead wander there and made "click here" mean a place the run passes more than once. Ticks
 // have none of that, and they are what the keys were already asking in.

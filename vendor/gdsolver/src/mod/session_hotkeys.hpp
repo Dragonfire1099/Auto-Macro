@@ -199,7 +199,7 @@ inline void pollProbeHotkeys() {
     // that part is not the user's to turn off. Everything else (coordinates, progress, the key
     // legend) is. (Not F12: that is Steam's screenshot key by default.)
     //
-    // SHOWING IS NEVER REFUSED. The flag outlives the session, and the key used to be ignored
+    // Showing the overlay is never refused. The flag outlives the session, and the key used to be ignored
     // outright while solving -- so overlays hidden in a replay stayed hidden into the next Solve,
     // where the search runs nearly all the time and the key could not bring them back (user report,
     // 2026-10-13). A solve now starts with them shown (uiConfigureSession), and the key can always
@@ -326,7 +326,7 @@ inline bool renderingOn() {
 // A worker's screen was never on (skiprender, not g_renderOff, keeps it dark), so there the hold
 // changes nothing: g_renderOff goes back as it was and no reset is asked for.
 //
-// THE SPEED GOES WITH THE SCREEN. The render key's ON is also "stop skipping frames"
+// Replay speed follows the screen setting. Rendering at normal speed also means "do not skip frames"
 // (g_realtimeOverride, renderTogglePress), and its OFF hands the frames back to the fast loop. The
 // hold used to turn only the drawing off, so a solve whose screen had been on went into the section
 // solve in real time with nothing to see: the replay that takes the run to the section head -- the

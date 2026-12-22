@@ -83,7 +83,7 @@
 // first has GEODE_COMP_GD_VERSION 22090, one for the second 22091 (the bindings branch is the other half of the choice).
 // GD209(earlier, update) is the win209 value of each: a constant that did not move is written once.
 //
-// THE STATIC_ASSERTS ARE NOT THE PROOF. gd_offsets_check.cpp compares this header with the bindings, and both can carry the same stale number: on
+// Static assertions are not enough to prove an offset is correct. gd_offsets_check.cpp compares this header with the bindings, and both can carry the same stale number: on
 // the update (4EEE06D5) LevelInfoLayer gained an 8-byte member after m_unk2, both still said 0x27d for m_enterTransitionFinished, every assert passed, and
 // the Play menu's early-out read a byte of m_orbsIcon (byte 5 of the sprite's address: zero whenever that address is below 2^40, then no menu and the level just started). A value is right when the
 // EXECUTABLE says so: the same code in both builds must use the number, in the function that uses the member. The check that was made for the whole
