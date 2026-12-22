@@ -19,12 +19,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v7
-
       - uses: geode-sdk/build-geode-mod-docker@v1
         with:
           target: ${{ matrix.config.target }}
           upload: true
+          use-lto: false
 
   merge:
     name: Merge
